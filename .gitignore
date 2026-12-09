@@ -1,0 +1,16 @@
+# Godot 4+ specific ignores
+.godot/
+
+# Godot-specific ignores
+*.translation
+
+# Mono / C# (if added later)
+.mono/
+data_*/
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+*.tmp
+*.swp
+*~

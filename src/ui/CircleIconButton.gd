@@ -1,0 +1,125 @@
+class_name CircleIconButton
+extends Button
+
+## Crisp vector-drawn circular/icon button matching Pocket Chess UI icons.
+
+enum IconKind { GRID, HINT, UNDO, RESTART, SOUND_ON, SOUND_OFF }
+
+@export var icon_kind: IconKind = IconKind.HINT
+@export var circle_mode: bool = true
+
+var _bg_normal: Color = Color.WHITE
+var _bg_disabled: Color = Color(1.0, 1.0, 1.0, 0.42)
+var _fg_normal: Color = Color(0.14, 0.16, 0.19)
+var _fg_disabled: Color = Color(0.25, 0.28, 0.32, 0.55)
+
+
+func _ready() -> void:
+	flat = true
+	focus_mode = Control.FOCUS_NONE
+	text = ""
+	if circle_mode:
+		custom_minimum_size = Vector2(168, 168)
+	else:
+		custom_minimum_size = Vector2(112, 112)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_MOUSE_ENTER or what == NOTIFICATION_MOUSE_EXIT:
+		queue_redraw()
+
+
+func _draw() -> void:
+	var center := size * 0.5
+	var r: float = minf(size.x, size.y) * 0.46
+
+	if circle_mode:
+		# Drop shadow
+		draw_circle(center + Vector2(0, 7.0), r, Color(0, 0, 0, 0.24))
+		var bg: Color = _bg_disabled if disabled else _bg_normal
+		if not disabled and is_hovered():
+			bg = bg.darkened(0.06)
+		draw_circle(center, r, bg)
+	else:
+		# Subtle translucent pill circle behind top-bar icons for clear tap target & visibility
+		var top_bg := Color(0, 0, 0, 0.28 if is_hovered() else 0.18)
+		draw_circle(center, r * 0.92, top_bg)
+
+	var fg: Color
+	if circle_mode:
+		fg = _fg_disabled if disabled else _fg_normal
+	else:
+		fg = Color(1, 1, 1, 0.45 if disabled else 0.96)
+
+	match icon_kind:
+		IconKind.GRID:
+			_draw_grid(center, r * 0.58, fg)
+		IconKind.HINT:
+			_draw_lightbulb(center, r * 0.60, fg)
+		IconKind.UNDO:
+			_draw_undo(center, r * 0.48, fg)
+		IconKind.RESTART:
+			_draw_restart(center, r * 0.52, fg)
+		IconKind.SOUND_ON:
+			_draw_sound(center, r * 0.54, fg, true)
+		IconKind.SOUND_OFF:
+			_draw_sound(center, r * 0.54, fg, false)
+
+
+func _draw_grid(c: Vector2, half: float, col: Color) -> void:
+	var dot_r: float = half * 0.19
+	var step: float = half * 0.72
+	for gy in range(-1, 2):
+		for gx in range(-1, 2):
+			draw_circle(c + Vector2(float(gx) * step, float(gy) * step), dot_r, col)
+
+
+func _draw_lightbulb(c: Vector2, s: float, col: Color) -> void:
+	var bulb_c := c + Vector2(0, -s * 0.08)
+	var bulb_r: float = s * 0.46
+	draw_arc(bulb_c, bulb_r, 0.0, TAU, 32, col, 6.2, true)
+	# Base cap
+	var base_rect := Rect2(c + Vector2(-s * 0.24, s * 0.40), Vector2(s * 0.48, s * 0.22))
+	draw_rect(base_rect, col)
+	# Rays
+	for i in range(7):
+		var ang: float = deg_to_rad(-210.0 + float(i) * 40.0)
+		var dir := Vector2(cos(ang), sin(ang))
+		draw_line(bulb_c + dir * (bulb_r + 7.0), bulb_c + dir * (bulb_r + 17.0), col, 5.2, true)
+
+
+func _draw_undo(c: Vector2, s: float, col: Color) -> void:
+	var arc_c := c + Vector2(s * 0.10, s * 0.14)
+	draw_arc(arc_c, s * 0.78, deg_to_rad(-115.0), deg_to_rad(85.0), 28, col, 7.2, true)
+	# Horizontal top connector + arrow head pointing left
+	var top_pt := arc_c + Vector2(0.0, -s * 0.78)
+	var tip := top_pt + Vector2(-s * 0.68, 0.0)
+	draw_line(top_pt, tip + Vector2(7.0, 0.0), col, 7.2, true)
+	draw_line(tip, tip + Vector2(s * 0.36, -s * 0.30), col, 7.2, true)
+	draw_line(tip, tip + Vector2(s * 0.36, s * 0.30), col, 7.2, true)
+
+
+func _draw_restart(c: Vector2, s: float, col: Color) -> void:
+	draw_arc(c, s * 0.72, deg_to_rad(-45.0), deg_to_rad(250.0), 28, col, 6.4, true)
+	var end_ang := deg_to_rad(-45.0)
+	var tip := c + Vector2(cos(end_ang), sin(end_ang)) * (s * 0.72)
+	draw_line(tip, tip + Vector2(-s * 0.36, -s * 0.08), col, 6.4, true)
+	draw_line(tip, tip + Vector2(s * 0.08, -s * 0.36), col, 6.4, true)
+
+
+func _draw_sound(c: Vector2, s: float, col: Color, enabled: bool) -> void:
+	var poly := PackedVector2Array([
+		c + Vector2(-s * 0.55, -s * 0.22),
+		c + Vector2(-s * 0.22, -s * 0.22),
+		c + Vector2(s * 0.14, -s * 0.52),
+		c + Vector2(s * 0.14, s * 0.52),
+		c + Vector2(-s * 0.22, s * 0.22),
+		c + Vector2(-s * 0.55, s * 0.22),
+	])
+	draw_colored_polygon(poly, col)
+	if enabled:
+		draw_arc(c + Vector2(s * 0.18, 0.0), s * 0.35, deg_to_rad(-50.0), deg_to_rad(50.0), 14, col, 5.2, true)
+		draw_arc(c + Vector2(s * 0.18, 0.0), s * 0.62, deg_to_rad(-50.0), deg_to_rad(50.0), 16, col, 5.2, true)
+	else:
+		draw_line(c + Vector2(s * 0.32, -s * 0.30), c + Vector2(s * 0.75, s * 0.30), col, 5.8, true)
+		draw_line(c + Vector2(s * 0.75, -s * 0.30), c + Vector2(s * 0.32, s * 0.30), col, 5.8, true)

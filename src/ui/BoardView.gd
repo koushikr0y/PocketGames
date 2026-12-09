@@ -1,0 +1,545 @@
+@warning_ignore("integer_division")
+class_name BoardView
+extends Control
+
+## Seamless 3D tile board rendered inside a transparent SubViewport,
+## with 3D raycast tap-to-select / tap-to-move and 2-stage 3D tile hints.
+
+signal move_attempted(from_sq: int, to_sq: int)
+
+const TILE_HEIGHT: float = 0.24
+const TILE_TOP_Y: float = TILE_HEIGHT * 0.5
+
+var state: ChessState = null
+var legal_moves: PackedInt32Array = PackedInt32Array()
+var input_enabled: bool = true
+
+var _viewport_container: SubViewportContainer
+var _viewport: SubViewport
+var _world_root: Node3D
+var _camera: Camera3D
+var _tiles_root: Node3D
+var _overlays_root: Node3D
+var _pieces_root: Node3D
+
+var _tile_mesh: BoxMesh
+var _mat_light_tile: ShaderMaterial
+var _mat_dark_tile: ShaderMaterial
+var _tex_disc: Texture2D
+var _tex_piece_shadow: Texture2D
+var _tex_ring: Texture2D
+var _tex_soft_shadow: Texture2D
+var _tex_square_glow: Texture2D
+
+var _piece_nodes: Dictionary = {} # sq -> PieceNode
+var _board_plane: Plane = Plane(Vector3.UP, TILE_TOP_Y)
+
+var _selected_sq: int = -1
+
+var _last_from_sq: int = -1
+var _last_to_sq: int = -1
+var _hint_stage: int = 0
+var _hint_from_sq: int = -1
+var _hint_to_sq: int = -1
+var _hint_pulse_time: float = 0.0
+var _hint_materials: Array[Dictionary] = []
+
+
+func _ready() -> void:
+	_create_procedural_textures()
+	_create_tile_resources()
+	_setup_3d_viewport()
+
+	resized.connect(_update_camera_framing)
+
+
+func _process(delta: float) -> void:
+	if _hint_stage <= 0 or _hint_materials.is_empty():
+		return
+	_hint_pulse_time += delta * 4.2
+	var pulse: float = 0.72 + 0.28 * (0.5 + 0.5 * sin(_hint_pulse_time))
+	for entry in _hint_materials:
+		var mat: StandardMaterial3D = entry.mat
+		if is_instance_valid(mat):
+			var c: Color = mat.albedo_color
+			c.a = float(entry.base_alpha) * pulse
+			mat.albedo_color = c
+
+
+func _create_procedural_textures() -> void:
+	# Smooth anti-aliased disc (used for piece shadows, dots, drag highlights)
+	var sz: int = 128
+	var c := float(sz - 1) * 0.5
+
+	var img_disc := Image.create(sz, sz, false, Image.FORMAT_RGBA8)
+	var img_piece_sh := Image.create(sz, sz, false, Image.FORMAT_RGBA8)
+	var img_ring := Image.create(sz, sz, false, Image.FORMAT_RGBA8)
+	var img_shadow := Image.create(sz, sz, false, Image.FORMAT_RGBA8)
+	var img_sq := Image.create(sz, sz, false, Image.FORMAT_RGBA8)
+
+	for y in range(sz):
+		for x in range(sz):
+			var dx: float = (float(x) - c) / c
+			var dy: float = (float(y) - c) / c
+			var r: float = sqrt(dx * dx + dy * dy)
+
+			# Solid soft-edge circle (dots / markers)
+			var a_disc: float = clampf((0.92 - r) * 14.0, 0.0, 1.0)
+			img_disc.set_pixel(x, y, Color(1, 1, 1, a_disc))
+
+			# Smooth soft contact shadow for pieces (visible soft penumbra without hard edges)
+			var a_psh: float = 1.0 - smoothstep_f(0.32, 0.98, r)
+			img_piece_sh.set_pixel(x, y, Color(1, 1, 1, a_psh))
+
+			# Capture ring
+			var ring_dist: float = absf(r - 0.78)
+			var a_ring: float = clampf((0.12 - ring_dist) * 18.0, 0.0, 1.0)
+			img_ring.set_pixel(x, y, Color(1, 1, 1, a_ring))
+
+			# Soft radial board drop shadow
+			var s_r: float = maxf(absf(dx), absf(dy)) * 0.5 + r * 0.5
+			var a_sh: float = clampf(1.0 - smoothstep_f(0.45, 0.98, s_r), 0.0, 1.0)
+			img_shadow.set_pixel(x, y, Color(0, 0, 0, a_sh * 0.42))
+
+			# Square glow outline
+			var box_d: float = maxf(absf(dx), absf(dy))
+			var a_sq: float = 0.85 if box_d > 0.82 and box_d <= 0.98 else 0.18
+			if box_d > 0.98:
+				a_sq = 0.0
+			img_sq.set_pixel(x, y, Color(1, 1, 1, a_sq))
+
+	_tex_disc = ImageTexture.create_from_image(img_disc)
+	_tex_piece_shadow = ImageTexture.create_from_image(img_piece_sh)
+	_tex_ring = ImageTexture.create_from_image(img_ring)
+	_tex_soft_shadow = ImageTexture.create_from_image(img_shadow)
+	_tex_square_glow = ImageTexture.create_from_image(img_sq)
+
+
+static func smoothstep_f(e0: float, e1: float, x: float) -> float:
+	var t: float = clampf((x - e0) / maxf(0.0001, e1 - e0), 0.0, 1.0)
+	return t * t * (3.0 - 2.0 * t)
+
+
+func _create_tile_resources() -> void:
+	_tile_mesh = BoxMesh.new()
+	_tile_mesh.size = Vector3(1.0, TILE_HEIGHT, 1.0)
+
+	var sh := Shader.new()
+	sh.code = """
+shader_type spatial;
+render_mode cull_back;
+
+uniform vec4 top_color : source_color = vec4(0.95, 0.89, 0.72, 1.0);
+uniform vec4 side_color : source_color = vec4(0.68, 0.56, 0.36, 1.0);
+uniform float half_height = 0.12;
+varying vec3 v_local_normal;
+varying float v_local_y;
+
+void vertex() {
+	v_local_normal = NORMAL;
+	v_local_y = VERTEX.y;
+}
+
+void fragment() {
+	if (v_local_normal.y > 0.5) {
+		// Top face: soft center brightness + crisp micro-bevel seam so adjacent 3D tiles read clearly with zero gaps
+		vec2 d = abs(UV - vec2(0.5)) * 2.0;
+		float edge = max(d.x, d.y);
+		float center_glow = 1.0 + 0.05 * (1.0 - length(UV - vec2(0.5)));
+		float bevel = mix(1.0, 0.87, smoothstep(0.93, 1.0, edge));
+		ALBEDO = top_color.rgb * center_glow * bevel;
+		ROUGHNESS = 0.45;
+		SPECULAR = 0.30;
+	} else {
+		// Vertical 3D side lip with top-to-bottom shading (independent of face UV orientation)
+		float t = clamp((v_local_y + half_height) / max(0.001, half_height * 2.0), 0.0, 1.0);
+		float shade = mix(0.68, 1.04, t);
+		ALBEDO = side_color.rgb * shade;
+		ROUGHNESS = 0.58;
+		SPECULAR = 0.18;
+	}
+}
+"""
+	_mat_light_tile = ShaderMaterial.new()
+	_mat_light_tile.shader = sh
+	_mat_light_tile.set_shader_parameter("top_color", Color("f4e4bc"))
+	_mat_light_tile.set_shader_parameter("side_color", Color("b59b67"))
+
+	_mat_dark_tile = ShaderMaterial.new()
+	_mat_dark_tile.shader = sh
+	_mat_dark_tile.set_shader_parameter("top_color", Color("cca96c"))
+	_mat_dark_tile.set_shader_parameter("side_color", Color("8b6e3f"))
+
+
+func _setup_3d_viewport() -> void:
+	_viewport_container = SubViewportContainer.new()
+	_viewport_container.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_viewport_container.stretch = true
+	_viewport_container.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_viewport_container)
+
+	_viewport = SubViewport.new()
+	_viewport.transparent_bg = true
+	_viewport.own_world_3d = true
+	_viewport.msaa_3d = Viewport.MSAA_4X
+	_viewport_container.add_child(_viewport)
+
+	_world_root = Node3D.new()
+	_viewport.add_child(_world_root)
+
+	# Soft ambient + warm top-left directional lighting
+	var world_env := WorldEnvironment.new()
+	var env := Environment.new()
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.92, 0.92, 0.90)
+	env.ambient_light_energy = 0.72
+	world_env.environment = env
+	_world_root.add_child(world_env)
+
+	var dir_light := DirectionalLight3D.new()
+	dir_light.light_energy = 0.62
+	dir_light.rotation_degrees = Vector3(-58.0, -25.0, 0.0)
+	_world_root.add_child(dir_light)
+
+	_camera = Camera3D.new()
+	_camera.projection = Camera3D.PROJECTION_PERSPECTIVE
+	_camera.fov = 20.0
+	_camera.near = 0.5
+	_camera.far = 100.0
+	_world_root.add_child(_camera)
+
+	_tiles_root = Node3D.new()
+	_world_root.add_child(_tiles_root)
+
+	_overlays_root = Node3D.new()
+	_world_root.add_child(_overlays_root)
+
+	_pieces_root = Node3D.new()
+	_world_root.add_child(_pieces_root)
+
+
+func set_puzzle_state(new_state: ChessState, clear_last_move: bool = true) -> void:
+	state = new_state
+	_selected_sq = -1
+	clear_hint()
+	if clear_last_move:
+		_last_from_sq = -1
+		_last_to_sq = -1
+
+	_rebuild_tiles()
+	_update_camera_framing()
+	_rebuild_all_pieces()
+	refresh_legal_moves()
+	_rebuild_overlays()
+
+
+func refresh_legal_moves() -> void:
+	if state == null or state.turn != ChessConstants.WHITE:
+		legal_moves = PackedInt32Array()
+	else:
+		legal_moves = state.generate_legal_moves()
+
+
+func apply_visual_move(m: int, new_state: ChessState) -> void:
+	var from_sq: int = ChessConstants.move_from(m)
+	var to_sq: int = ChessConstants.move_to(m)
+	var promo: int = ChessConstants.move_promo(m)
+
+	_last_from_sq = from_sq
+	_last_to_sq = to_sq
+	_selected_sq = -1
+	clear_hint()
+	state = new_state
+
+	if _piece_nodes.has(to_sq):
+		var cap_node: PieceNode = _piece_nodes[to_sq]
+		_piece_nodes.erase(to_sq)
+		cap_node.queue_free()
+
+	if _piece_nodes.has(from_sq):
+		var pnode: PieceNode = _piece_nodes[from_sq]
+		_piece_nodes.erase(from_sq)
+		_piece_nodes[to_sq] = pnode
+		var ty: int = state.sq_y(to_sq)
+		pnode.square = to_sq
+		pnode.set_row_priority(ty)
+		pnode.move_to_world(_tile_top_center(to_sq), 0.16)
+		if promo != ChessConstants.TYPE_NONE:
+			pnode.setup(state.board[to_sq], to_sq, ty)
+	else:
+		_rebuild_all_pieces()
+
+	refresh_legal_moves()
+	_rebuild_overlays()
+
+
+func show_hint_stage(m: int, stage: int) -> void:
+	if state == null or m == 0:
+		return
+	_hint_from_sq = ChessConstants.move_from(m)
+	_hint_to_sq = ChessConstants.move_to(m)
+	_hint_stage = clampi(stage, 0, 2)
+	_hint_pulse_time = 0.0
+	_rebuild_overlays()
+
+
+func clear_hint() -> void:
+	_hint_stage = 0
+	_hint_from_sq = -1
+	_hint_to_sq = -1
+	_hint_materials.clear()
+
+
+func clear_selection() -> void:
+	if _selected_sq != -1:
+		_selected_sq = -1
+		_rebuild_overlays()
+
+
+func _update_camera_framing() -> void:
+	if state == null or _camera == null or not _camera.is_inside_tree():
+		return
+	var view_w: float = maxf(100.0, size.x)
+	var view_h: float = maxf(100.0, size.y)
+	var aspect: float = view_w / view_h
+
+	var center := Vector3(float(state.width - 1) * 0.5, 0.0, float(state.height - 1) * 0.5)
+	var half_fov: float = deg_to_rad(_camera.fov * 0.5)
+
+	# Fit board cleanly with room for 3D bottom slab + tall King sprites at row 0
+	var span_x: float = float(state.width) + 0.70
+	var span_z: float = float(state.height) + 1.15
+	var dist_w: float = (span_x * 0.5) / (tan(half_fov) * aspect)
+	var dist_h: float = (span_z * 0.5 * 0.92) / tan(half_fov)
+	var dist: float = maxf(dist_w, dist_h)
+
+	# 66° pitch + 20° FOV keeps squares uniform while preserving crisp 3D front slab depth
+	var pitch_rad: float = deg_to_rad(66.0)
+	var cam_offset := Vector3(0.0, dist * sin(pitch_rad), dist * cos(pitch_rad))
+	_camera.position = center + cam_offset
+	_camera.look_at(center + Vector3(0.0, -0.04, 0.05), Vector3.UP)
+
+
+func _rebuild_tiles() -> void:
+	for c in _tiles_root.get_children():
+		c.queue_free()
+	if state == null:
+		return
+
+	var shadow_mesh := QuadMesh.new()
+	shadow_mesh.size = Vector2(1.36, 1.36)
+	var shadow_mat := StandardMaterial3D.new()
+	shadow_mat.albedo_texture = _tex_soft_shadow
+	shadow_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	shadow_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	shadow_mat.render_priority = 0
+
+	for y in range(state.height):
+		for x in range(state.width):
+			if not state.is_xy_valid(x, y):
+				continue
+
+			# Seamless 3D tile block at exact integer coordinates (1.0 x 1.0 footprint -> zero gaps)
+			var tile := MeshInstance3D.new()
+			tile.mesh = _tile_mesh
+			tile.material_override = _mat_light_tile if ((x + y) % 2 == 0) else _mat_dark_tile
+			tile.position = Vector3(float(x), 0.0, float(y))
+			_tiles_root.add_child(tile)
+
+			# Soft ground drop shadow beneath each active tile
+			var sh := MeshInstance3D.new()
+			sh.mesh = shadow_mesh
+			sh.material_override = shadow_mat
+			sh.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
+			sh.position = Vector3(float(x) + 0.03, -TILE_HEIGHT * 0.5 - 0.015, float(y) + 0.16)
+			_tiles_root.add_child(sh)
+
+
+func _rebuild_all_pieces() -> void:
+	for pnode in _piece_nodes.values():
+		pnode.queue_free()
+	_piece_nodes.clear()
+	if state == null:
+		return
+
+	for sq in range(state.width * state.height):
+		var p: int = state.board[sq]
+		if p != ChessConstants.EMPTY:
+			var node := PieceNode.new()
+			_pieces_root.add_child(node)
+			node.set_shadow_texture(_tex_piece_shadow)
+			var row_y: int = state.sq_y(sq)
+			node.setup(p, sq, row_y)
+			node.position = _tile_top_center(sq)
+			_piece_nodes[sq] = node
+
+
+func _rebuild_overlays() -> void:
+	_hint_materials.clear()
+	for c in _overlays_root.get_children():
+		c.queue_free()
+	if state == null:
+		return
+
+	# Last move highlight
+	for sq in [_last_from_sq, _last_to_sq]:
+		if sq >= 0 and state.is_sq_valid(sq):
+			_add_tile_marker(sq, null, Color(1.0, 0.85, 0.25, 0.26), 0.96, 1)
+
+	# King in check glow
+	for color in [ChessConstants.BLACK, ChessConstants.WHITE]:
+		if state.is_in_check(color):
+			var ksq: int = state.black_king_sq if color == ChessConstants.BLACK else state.white_king_sq
+			if ksq >= 0:
+				_add_tile_marker(ksq, _tex_disc, Color(0.95, 0.16, 0.16, 0.48), 0.88, 2)
+
+	# 2-stage progressive Hint highlights (Stage 1: piece square in blue; Stage 2: + landing square in cyan-blue)
+	if _hint_stage >= 1 and _hint_from_sq >= 0 and state.is_sq_valid(_hint_from_sq):
+		_add_hint_marker(_hint_from_sq, null, Color(0.17, 0.50, 1.0, 0.44), 0.96, 2)
+		_add_hint_marker(_hint_from_sq, _tex_square_glow, Color(0.40, 0.70, 1.0, 0.95), 0.98, 2)
+
+	if _hint_stage >= 2 and _hint_to_sq >= 0 and state.is_sq_valid(_hint_to_sq):
+		_add_hint_marker(_hint_to_sq, null, Color(0.09, 0.78, 1.0, 0.44), 0.96, 2)
+		_add_hint_marker(_hint_to_sq, _tex_square_glow, Color(0.52, 0.95, 1.0, 0.95), 0.98, 2)
+		_add_hint_marker(_hint_to_sq, _tex_disc, Color(1.0, 1.0, 1.0, 0.58), 0.34, 2)
+
+	# Tap selection highlight + legal move indicators
+	if _selected_sq != -1:
+		if _hint_stage == 0 or _selected_sq != _hint_from_sq:
+			_add_tile_marker(_selected_sq, _tex_square_glow, Color(1.0, 0.82, 0.22, 0.85), 0.98, 2)
+
+		var targets := _legal_targets_for(_selected_sq)
+		if SaveManager.show_legal_dots:
+			for tsq in targets:
+				if state.board[tsq] != ChessConstants.EMPTY:
+					_add_tile_marker(tsq, _tex_ring, Color(0.14, 0.14, 0.14, 0.42), 0.88, 2)
+				else:
+					_add_tile_marker(tsq, _tex_disc, Color(0.14, 0.14, 0.14, 0.32), 0.32, 2)
+
+
+func _add_hint_marker(sq: int, tex: Texture2D, col: Color, quad_size: float, priority: int) -> void:
+	var mat := _add_tile_marker(sq, tex, col, quad_size, priority)
+	_hint_materials.append({ "mat": mat, "base_alpha": col.a })
+
+
+func _add_tile_marker(sq: int, tex: Texture2D, col: Color, quad_size: float, priority: int) -> StandardMaterial3D:
+	var mi := MeshInstance3D.new()
+	var q := QuadMesh.new()
+	q.size = Vector2(quad_size, quad_size)
+	mi.mesh = q
+	mi.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
+	mi.position = _tile_top_center(sq) + Vector3(0.0, 0.002 + float(priority) * 0.001, 0.0)
+
+	var mat := StandardMaterial3D.new()
+	if tex != null:
+		mat.albedo_texture = tex
+	mat.albedo_color = col
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.render_priority = priority
+	mi.material_override = mat
+	_overlays_root.add_child(mi)
+	return mat
+
+
+func _tile_top_center(sq: int) -> Vector3:
+	var x: int = sq % state.width
+	var y: int = sq / state.width
+	return Vector3(float(x), TILE_TOP_Y, float(y))
+
+
+func _raycast_board(pos: Vector2) -> Dictionary:
+	if state == null or _camera == null:
+		return { "hit": false, "world": Vector3.ZERO, "sq": -1 }
+	var ro: Vector3 = _camera.project_ray_origin(pos)
+	var rd: Vector3 = _camera.project_ray_normal(pos)
+	var hit: Variant = _board_plane.intersects_ray(ro, rd)
+	if not (hit is Vector3):
+		return { "hit": false, "world": Vector3.ZERO, "sq": -1 }
+	var wpos: Vector3 = hit
+	var gx: int = int(round(wpos.x))
+	var gy: int = int(round(wpos.z))
+	var sq: int = (gy * state.width + gx) if state.is_xy_valid(gx, gy) else -1
+	return { "hit": true, "world": wpos, "sq": sq }
+
+
+func _is_legal_move_pair(from_sq: int, to_sq: int) -> bool:
+	for m in legal_moves:
+		if ChessConstants.move_from(m) == from_sq and ChessConstants.move_to(m) == to_sq:
+			return true
+	return false
+
+
+func _legal_targets_for(from_sq: int) -> Array[int]:
+	var targets: Array[int] = []
+	for m in legal_moves:
+		if ChessConstants.move_from(m) == from_sq:
+			var to_sq: int = ChessConstants.move_to(m)
+			if not targets.has(to_sq):
+				targets.append(to_sq)
+	return targets
+
+
+func _gui_input(event: InputEvent) -> void:
+	if not input_enabled or state == null or state.turn != ChessConstants.WHITE:
+		return
+
+	if event is InputEventMouseButton:
+		var mb: InputEventMouseButton = event
+		if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
+			_handle_pointer_down(mb.position)
+
+
+func _pick_white_piece_at(pos: Vector2, ray_sq: int) -> int:
+	# 1. Exact tile hit on a White piece takes priority
+	if ray_sq != -1:
+		var p: int = state.board[ray_sq]
+		if p != ChessConstants.EMPTY and ChessConstants.piece_color(p) == ChessConstants.WHITE:
+			return ray_sq
+
+	# 2. Screen-space hit check for upper body/crown of tall White pieces (front rows first)
+	if not _camera.is_inside_tree():
+		return -1
+	var unit_px: float = (
+		_camera.unproject_position(Vector3(1.0, TILE_TOP_Y, 0.0))
+		- _camera.unproject_position(Vector3(0.0, TILE_TOP_Y, 0.0))
+	).length()
+	var best_sq: int = -1
+	var best_row: int = -1
+	for sq in _piece_nodes.keys():
+		var p: int = state.board[int(sq)]
+		if p == ChessConstants.EMPTY or ChessConstants.piece_color(p) != ChessConstants.WHITE:
+			continue
+		var base_screen: Vector2 = _camera.unproject_position(_tile_top_center(int(sq)) + Vector3(0.0, 0.0, 0.14))
+		var dx: float = absf(pos.x - base_screen.x)
+		var dy_above: float = base_screen.y - pos.y # positive when pointer is above piece base
+		if dx <= unit_px * 0.44 and dy_above >= -unit_px * 0.22 and dy_above <= unit_px * 1.15:
+			var row_y: int = state.sq_y(int(sq))
+			if row_y > best_row:
+				best_row = row_y
+				best_sq = int(sq)
+	return best_sq
+
+
+func _handle_pointer_down(pos: Vector2) -> void:
+	var rc := _raycast_board(pos)
+	var sq: int = int(rc.sq)
+
+	# Tap-selected piece moving to tapped legal square
+	if _selected_sq != -1 and sq != -1 and _is_legal_move_pair(_selected_sq, sq):
+		var src: int = _selected_sq
+		_selected_sq = -1
+		_rebuild_overlays()
+		move_attempted.emit(src, sq)
+		return
+
+	# Tapping a White piece toggles selection cleanly in place
+	var picked_sq: int = _pick_white_piece_at(pos, sq)
+	if picked_sq != -1:
+		_selected_sq = -1 if _selected_sq == picked_sq else picked_sq
+		_rebuild_overlays()
+		return
+
+	if _selected_sq != -1:
+		_selected_sq = -1
+		_rebuild_overlays()
