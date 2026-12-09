@@ -258,18 +258,23 @@ func _apply_safe_area_margins() -> void:
 		_promo_popup.set_bottom_margin(float(margin_bottom))
 
 
+func _reset_transient_ui(clear_banner: bool = true) -> void:
+	_hint_stage = 0
+	_cached_hint_move = 0
+	_undo_prompt_seq += 1
+	if _promo_popup != null:
+		_promo_popup.visible = false
+	_exit_fail_state()
+	if clear_banner and _checkmate_banner != null:
+		_checkmate_banner.visible = false
+
+
 func _load_level(level_num: int) -> void:
 	_active_level = maxi(1, level_num)
 	_level_finished = false
 	_ai_thinking = false
-	_hint_stage = 0
-	_cached_hint_move = 0
-	_undo_prompt_seq += 1
 	_history.clear()
-	_exit_fail_state()
-	_promo_popup.visible = false
-	if _checkmate_banner != null:
-		_checkmate_banner.visible = false
+	_reset_transient_ui()
 	_board_view.input_enabled = false
 	_loading_lbl.visible = true
 	_update_hud()
@@ -291,8 +296,7 @@ func _on_level_ready(level_num: int, data: Dictionary) -> void:
 	_history.clear()
 	_level_finished = false
 	_ai_thinking = false
-	_hint_stage = 0
-	_cached_hint_move = 0
+	_reset_transient_ui(false)
 
 	_tween_bg_color(ChessConstants.THEME_COLORS[int(data.theme_index)])
 	_board_view.set_puzzle_state(_current_state, true, true)
@@ -380,9 +384,7 @@ func _on_promotion_chosen(promo_type: int) -> void:
 
 
 func _execute_white_move(m: int) -> void:
-	_hint_stage = 0
-	_cached_hint_move = 0
-	_undo_prompt_seq += 1
+	_reset_transient_ui(false)
 	# Save undo snapshot before White moves
 	_history.append({
 		"state": _current_state.clone(),
@@ -551,12 +553,7 @@ func _on_undo_pressed() -> void:
 	_current_state = snap.state.clone()
 	_moves_left = int(snap.moves_left)
 	_level_finished = false
-	_hint_stage = 0
-	_cached_hint_move = 0
-	_undo_prompt_seq += 1
-	_exit_fail_state()
-	if _checkmate_banner != null:
-		_checkmate_banner.visible = false
+	_reset_transient_ui()
 	_board_view.set_puzzle_state(_current_state, true)
 	_board_view.input_enabled = true
 	_update_hud()
@@ -570,12 +567,7 @@ func _restart_level() -> void:
 	_current_state = _initial_state.clone()
 	_moves_left = _target_mate_n
 	_level_finished = false
-	_hint_stage = 0
-	_cached_hint_move = 0
-	_undo_prompt_seq += 1
-	_exit_fail_state()
-	if _checkmate_banner != null:
-		_checkmate_banner.visible = false
+	_reset_transient_ui()
 	_board_view.set_puzzle_state(_current_state, true)
 	_board_view.input_enabled = true
 	_update_hud()
