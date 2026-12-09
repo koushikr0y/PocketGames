@@ -1,13 +1,15 @@
 class_name PromotionPopup
 extends Control
 
-## Compact promotion picker docked cleanly over the bottom space so the 3D board stays completely visible.
+## Compact promotion picker anchored at bottom-center so the 3D board remains unobstructed.
 
 signal piece_chosen(promo_type: int)
 signal cancelled
 
 var _panel: PanelContainer
 var _hbox: HBoxContainer
+var _bottom_offset: float = 112.0
+var _anim_tween: Tween
 
 
 func _ready() -> void:
@@ -15,34 +17,23 @@ func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 
-	# Dock over the bottom empty space below the 3D board (no dark dim obscuring the board)
-	var layout := VBoxContainer.new()
-	layout.set_anchors_preset(Control.PRESET_FULL_RECT)
-	layout.mouse_filter = Control.MOUSE_FILTER_STOP
-	add_child(layout)
-
-	var top_spacer := Control.new()
-	top_spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	top_spacer.mouse_filter = Control.MOUSE_FILTER_STOP
-	top_spacer.gui_input.connect(func(ev: InputEvent):
+	# Full-rect click catcher behind the panel (tapping the board cancels promotion)
+	var backdrop := Control.new()
+	backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
+	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
+	backdrop.gui_input.connect(func(ev: InputEvent):
 		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
 			visible = false
 			cancelled.emit()
 	)
-	layout.add_child(top_spacer)
+	add_child(backdrop)
 
-	var bottom_margin := MarginContainer.new()
-	bottom_margin.add_theme_constant_override("margin_left", 40)
-	bottom_margin.add_theme_constant_override("margin_right", 40)
-	bottom_margin.add_theme_constant_override("margin_bottom", 48)
-	layout.add_child(bottom_margin)
-
-	var center := CenterContainer.new()
-	bottom_margin.add_child(center)
-
+	# Use top-left positioning with explicit viewport-rect coordinates so it never drifts off-screen
 	_panel = PanelContainer.new()
+	_panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
+
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.11, 0.14, 0.19, 0.94)
+	sb.bg_color = Color(0.11, 0.14, 0.19, 0.95)
 	sb.set_corner_radius_all(30)
 	sb.set_content_margin_all(22)
 	sb.border_color = Color(1, 1, 1, 0.24)
@@ -50,7 +41,7 @@ func _ready() -> void:
 	sb.shadow_color = Color(0, 0, 0, 0.35)
 	sb.shadow_size = 16
 	_panel.add_theme_stylebox_override("panel", sb)
-	center.add_child(_panel)
+	add_child(_panel)
 
 	var vbox := VBoxContainer.new()
 	vbox.add_theme_constant_override("separation", 14)
@@ -105,12 +96,32 @@ func _ready() -> void:
 		_hbox.add_child(btn)
 
 
+func set_bottom_margin(margin_px: float) -> void:
+	_bottom_offset = maxf(64.0, margin_px)
+
+
 func open_popup() -> void:
-	visible = true
-	_panel.pivot_offset = _panel.size * 0.5
-	_panel.scale = Vector2(0.92, 0.92)
+	if _anim_tween and _anim_tween.is_valid():
+		_anim_tween.kill()
+
+	var vp_sz := get_viewport_rect().size
+	if vp_sz.x <= 1.0 or vp_sz.y <= 1.0:
+		vp_sz = Vector2(1080.0, 1920.0)
+	position = Vector2.ZERO
+	size = vp_sz
+
+	var min_sz := _panel.get_combined_minimum_size()
+	_panel.size = min_sz
+	var target_x: float = (vp_sz.x - min_sz.x) * 0.5
+	var target_y: float = vp_sz.y - min_sz.y - _bottom_offset
+	_panel.pivot_offset = min_sz * 0.5
+	_panel.position = Vector2(target_x, target_y + 44.0)
+	_panel.scale = Vector2(0.90, 0.90)
 	_panel.modulate.a = 0.0
-	var tw := create_tween().set_parallel(true)
-	tw.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	tw.tween_property(_panel, "scale", Vector2.ONE, 0.18)
-	tw.tween_property(_panel, "modulate:a", 1.0, 0.14)
+	visible = true
+
+	_anim_tween = create_tween().set_parallel(true)
+	_anim_tween.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_anim_tween.tween_property(_panel, "position:y", target_y, 0.22)
+	_anim_tween.tween_property(_panel, "scale", Vector2.ONE, 0.20)
+	_anim_tween.tween_property(_panel, "modulate:a", 1.0, 0.14)

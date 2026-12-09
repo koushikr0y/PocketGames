@@ -4,18 +4,24 @@ extends Control
 ## undo stack, hints, promotion, endless progression, and portrait HUD.
 
 var _bg: ColorRect
+var _bg_mat: ShaderMaterial
+var _bg_gray_tween: Tween
+var _root_margin: MarginContainer
+var _bottom_bar: HBoxContainer
 var _level_lbl: Label
 var _mate_lbl: Label
 var _moves_pill: Label
+var _pill_panel: PanelContainer
+var _checkmate_banner: Label
 var _loading_lbl: Label
 
 var _board_view: BoardView
 var _hint_btn: CircleIconButton
 var _undo_btn: CircleIconButton
 var _sound_btn: CircleIconButton
+var _undo_pulse_tween: Tween
 
 var _promo_popup: PromotionPopup
-var _win_fail_banner: WinFailBanner
 var _sfx: SoundFX
 
 var _solver: MateSolver = MateSolver.new()
@@ -37,6 +43,8 @@ var _undo_prompt_seq: int = 0
 
 func _ready() -> void:
 	_build_ui()
+	resized.connect(_apply_safe_area_margins)
+	call_deferred("_apply_safe_area_margins")
 	LevelManager.level_ready.connect(_on_level_ready)
 	_load_level(SaveManager.current_level)
 
@@ -55,22 +63,40 @@ func _build_ui() -> void:
 	_bg = ColorRect.new()
 	_bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_bg.color = ChessConstants.THEME_COLORS[0]
+	var bg_shader := Shader.new()
+	bg_shader.code = """
+shader_type canvas_item;
+uniform float desaturate : hint_range(0.0, 1.0) = 0.0;
+void fragment() {
+	vec2 d = (UV - vec2(0.5, 0.48)) * vec2(1.0, 1.35);
+	float dist = clamp(length(d), 0.0, 1.0);
+	float vignette = mix(1.08, 0.78, smoothstep(0.15, 0.95, dist));
+	vec3 col = COLOR.rgb * vignette;
+	float lum = dot(col, vec3(0.299, 0.587, 0.114));
+	vec3 gray = vec3(lum * 0.75);
+	COLOR = vec4(mix(col, gray, desaturate), COLOR.a);
+}
+"""
+	_bg_mat = ShaderMaterial.new()
+	_bg_mat.shader = bg_shader
+	_bg_mat.set_shader_parameter("desaturate", 0.0)
+	_bg.material = _bg_mat
 	add_child(_bg)
 
 	_sfx = SoundFX.new()
 	add_child(_sfx)
 
-	var margin := MarginContainer.new()
-	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
-	margin.add_theme_constant_override("margin_left", 40)
-	margin.add_theme_constant_override("margin_right", 40)
-	margin.add_theme_constant_override("margin_top", 48)
-	margin.add_theme_constant_override("margin_bottom", 64)
-	add_child(margin)
+	_root_margin = MarginContainer.new()
+	_root_margin.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_root_margin.add_theme_constant_override("margin_left", 40)
+	_root_margin.add_theme_constant_override("margin_right", 40)
+	_root_margin.add_theme_constant_override("margin_top", 88)
+	_root_margin.add_theme_constant_override("margin_bottom", 64)
+	add_child(_root_margin)
 
 	var root_vbox := VBoxContainer.new()
 	root_vbox.add_theme_constant_override("separation", 12)
-	margin.add_child(root_vbox)
+	_root_margin.add_child(root_vbox)
 
 	# --- TOP BAR (Title centered cleanly; Restart & Sound pinned top-right) ---
 	var top_bar := Control.new()
@@ -107,7 +133,7 @@ func _build_ui() -> void:
 	var pill_center := CenterContainer.new()
 	title_box.add_child(pill_center)
 
-	var pill_panel := PanelContainer.new()
+	_pill_panel = PanelContainer.new()
 	var pill_sb := StyleBoxFlat.new()
 	pill_sb.bg_color = Color(0, 0, 0, 0.24)
 	pill_sb.border_color = Color(1, 1, 1, 0.16)
@@ -116,15 +142,15 @@ func _build_ui() -> void:
 	pill_sb.set_content_margin_all(8)
 	pill_sb.content_margin_left = 26
 	pill_sb.content_margin_right = 26
-	pill_panel.add_theme_stylebox_override("panel", pill_sb)
-	pill_center.add_child(pill_panel)
+	_pill_panel.add_theme_stylebox_override("panel", pill_sb)
+	pill_center.add_child(_pill_panel)
 
 	_moves_pill = Label.new()
 	_moves_pill.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_moves_pill.text = "Moves left: 1"
 	_moves_pill.add_theme_font_size_override("font_size", 28)
 	_moves_pill.add_theme_color_override("font_color", Color(1, 1, 1, 0.94))
-	pill_panel.add_child(_moves_pill)
+	_pill_panel.add_child(_moves_pill)
 
 	var right_tools := HBoxContainer.new()
 	right_tools.set_anchors_preset(Control.PRESET_TOP_RIGHT)
@@ -153,7 +179,26 @@ func _build_ui() -> void:
 	_board_view = BoardView.new()
 	_board_view.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_board_view.move_attempted.connect(_on_player_move_attempted)
+	_board_view.piece_selected.connect(func(_sq: int):
+		_sfx.play_select()
+		_haptic(10)
+	)
 	board_holder.add_child(_board_view)
+
+	_checkmate_banner = Label.new()
+	_checkmate_banner.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	_checkmate_banner.offset_top = 24
+	_checkmate_banner.text = "CHECKMATE!"
+	_checkmate_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_checkmate_banner.add_theme_font_size_override("font_size", 64)
+	_checkmate_banner.add_theme_color_override("font_color", Color("ffe074"))
+	_checkmate_banner.add_theme_color_override("font_outline_color", Color(0.18, 0.10, 0.02, 0.85))
+	_checkmate_banner.add_theme_constant_override("outline_size", 10)
+	_checkmate_banner.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.45))
+	_checkmate_banner.add_theme_constant_override("shadow_offset_y", 6)
+	_checkmate_banner.visible = false
+	_checkmate_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	board_holder.add_child(_checkmate_banner)
 
 	_loading_lbl = Label.new()
 	_loading_lbl.set_anchors_preset(Control.PRESET_CENTER)
@@ -165,22 +210,23 @@ func _build_ui() -> void:
 	board_holder.add_child(_loading_lbl)
 
 	# --- BOTTOM CONTROLS ---
-	var bottom_bar := HBoxContainer.new()
-	bottom_bar.alignment = BoxContainer.ALIGNMENT_CENTER
-	bottom_bar.add_theme_constant_override("separation", 64)
-	root_vbox.add_child(bottom_bar)
+	_bottom_bar = HBoxContainer.new()
+	_bottom_bar.custom_minimum_size = Vector2(0, 176)
+	_bottom_bar.alignment = BoxContainer.ALIGNMENT_CENTER
+	_bottom_bar.add_theme_constant_override("separation", 64)
+	root_vbox.add_child(_bottom_bar)
 
 	_hint_btn = CircleIconButton.new()
 	_hint_btn.icon_kind = CircleIconButton.IconKind.HINT
 	_hint_btn.circle_mode = true
 	_hint_btn.pressed.connect(_on_hint_pressed)
-	bottom_bar.add_child(_hint_btn)
+	_bottom_bar.add_child(_hint_btn)
 
 	_undo_btn = CircleIconButton.new()
 	_undo_btn.icon_kind = CircleIconButton.IconKind.UNDO
 	_undo_btn.circle_mode = true
 	_undo_btn.pressed.connect(_on_undo_pressed)
-	bottom_bar.add_child(_undo_btn)
+	_bottom_bar.add_child(_undo_btn)
 
 	# --- MODALS ---
 	_promo_popup = PromotionPopup.new()
@@ -191,11 +237,25 @@ func _build_ui() -> void:
 	)
 	add_child(_promo_popup)
 
-	_win_fail_banner = WinFailBanner.new()
-	_win_fail_banner.next_level_requested.connect(_on_next_level_requested)
-	_win_fail_banner.undo_requested.connect(_on_undo_pressed)
-	_win_fail_banner.restart_requested.connect(_restart_level)
-	add_child(_win_fail_banner)
+
+func _apply_safe_area_margins() -> void:
+	if _root_margin == null:
+		return
+	var win_sz := Vector2(DisplayServer.window_get_size())
+	var safe := DisplayServer.get_display_safe_area()
+	var top_px: float = 0.0
+	var bottom_px: float = 0.0
+	if safe.size.x > 0 and safe.size.y > 0 and win_sz.y > 0.0 and size.y > 0.0:
+		var scale_y: float = size.y / win_sz.y
+		top_px = clampf(float(safe.position.y) * scale_y, 0.0, 220.0)
+		bottom_px = clampf((win_sz.y - float(safe.position.y + safe.size.y)) * scale_y, 0.0, 180.0)
+
+	var margin_top: int = int(clampf(top_px + 28.0, 96.0, 210.0))
+	var margin_bottom: int = int(clampf(bottom_px + 56.0, 112.0, 220.0))
+	_root_margin.add_theme_constant_override("margin_top", margin_top)
+	_root_margin.add_theme_constant_override("margin_bottom", margin_bottom)
+	if _promo_popup != null:
+		_promo_popup.set_bottom_margin(float(margin_bottom))
 
 
 func _load_level(level_num: int) -> void:
@@ -206,8 +266,10 @@ func _load_level(level_num: int) -> void:
 	_cached_hint_move = 0
 	_undo_prompt_seq += 1
 	_history.clear()
-	_win_fail_banner.visible = false
+	_exit_fail_state()
 	_promo_popup.visible = false
+	if _checkmate_banner != null:
+		_checkmate_banner.visible = false
 	_board_view.input_enabled = false
 	_loading_lbl.visible = true
 	_update_hud()
@@ -233,7 +295,7 @@ func _on_level_ready(level_num: int, data: Dictionary) -> void:
 	_cached_hint_move = 0
 
 	_tween_bg_color(ChessConstants.THEME_COLORS[int(data.theme_index)])
-	_board_view.set_puzzle_state(_current_state, true)
+	_board_view.set_puzzle_state(_current_state, true, true)
 	_board_view.input_enabled = true
 	_update_hud()
 
@@ -252,9 +314,38 @@ func _update_hud() -> void:
 		_mate_lbl.add_theme_color_override("font_color", Color.WHITE)
 
 	_moves_pill.text = "Moves left: %d" % _moves_left
-	_moves_pill.add_theme_color_override("font_color", Color(1, 1, 1, 0.94))
+	if _moves_left == 1 and not _level_finished:
+		_moves_pill.add_theme_color_override("font_color", Color("ffd27d"))
+	else:
+		_moves_pill.add_theme_color_override("font_color", Color(1, 1, 1, 0.94))
 	_undo_btn.disabled = _history.is_empty() or _ai_thinking or _level_finished
 	_hint_btn.disabled = _level_finished or _ai_thinking or _current_state == null or _moves_left <= 0
+
+
+func _pop_moves_pill() -> void:
+	if _pill_panel == null:
+		return
+	_pill_panel.pivot_offset = _pill_panel.size * 0.5
+	var tw := create_tween()
+	tw.tween_property(_pill_panel, "scale", Vector2(1.14, 1.14), 0.08).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(_pill_panel, "scale", Vector2.ONE, 0.14).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+
+func _show_checkmate_banner() -> void:
+	if _checkmate_banner == null:
+		return
+	_checkmate_banner.visible = true
+	_checkmate_banner.pivot_offset = _checkmate_banner.size * 0.5
+	_checkmate_banner.scale = Vector2(0.55, 0.55)
+	_checkmate_banner.modulate.a = 0.0
+	var tw := create_tween().set_parallel(true)
+	tw.tween_property(_checkmate_banner, "scale", Vector2.ONE, 0.28).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(_checkmate_banner, "modulate:a", 1.0, 0.16)
+
+
+func _haptic(duration_ms: int) -> void:
+	if SaveManager.sound_enabled:
+		Input.vibrate_handheld(duration_ms)
 
 
 func _on_player_move_attempted(from_sq: int, to_sq: int) -> void:
@@ -270,7 +361,7 @@ func _on_player_move_attempted(from_sq: int, to_sq: int) -> void:
 		return
 
 	if matching.size() > 1:
-		# Pawn promotion choice needed
+		# Pawn promotion choice needed — open bottom-center promotion picker
 		_pending_promo_from = from_sq
 		_pending_promo_to = to_sq
 		_promo_popup.open_popup()
@@ -302,46 +393,56 @@ func _execute_white_move(m: int) -> void:
 	_current_state.apply_move(m)
 	_moves_left -= 1
 	_board_view.apply_visual_move(m, _current_state.clone())
+	_pop_moves_pill()
 
 	var req_level: int = _active_level
 	var black_in_check: bool = _current_state.is_in_check(ChessConstants.BLACK)
 	var black_legal := _current_state.generate_legal_moves()
 
-	# Check immediate win (Checkmate!) -> brief celebration, then auto-proceed to next level
+	# Check immediate win (Checkmate!) -> play King defeat animation, then auto-proceed to next level
 	if black_in_check and black_legal.is_empty():
-		_sfx.play_win()
 		_level_finished = true
 		_board_view.input_enabled = false
 		_update_hud()
 		_moves_pill.text = "Checkmate!"
 		_moves_pill.add_theme_color_override("font_color", Color("7dffb3"))
 		SaveManager.mark_level_completed(_active_level)
-		await get_tree().create_timer(0.95).timeout
+
+		# Let White's mating piece finish sliding, then trigger King death VFX + celebration + win chime
+		await get_tree().create_timer(0.18).timeout
+		if _active_level != req_level or not _level_finished:
+			return
+		_sfx.play_win()
+		_haptic(40)
+		_show_checkmate_banner()
+		_board_view.play_checkmate_effect(_current_state.black_king_sq)
+
+		await get_tree().create_timer(1.05).timeout
 		if _active_level != req_level or not _level_finished:
 			return
 		_on_next_level_requested()
 		return
 
-	# Check immediate stalemate or out-of-moves failure
+	# Check immediate stalemate or out-of-moves failure -> greyscale scene + Undo only (no modal popup)
 	if (not black_in_check and black_legal.is_empty()) or _moves_left <= 0:
 		_sfx.play_fail()
-		_level_finished = true
-		_board_view.input_enabled = false
-		_update_hud()
+		_haptic(30)
+		_board_view.shake_camera(0.045, 0.18)
 		var reason: String = "Stalemate!" if black_legal.is_empty() else "Out of Moves"
-		await get_tree().create_timer(0.25).timeout
-		if _active_level != req_level or not _level_finished:
-			return
-		_win_fail_banner.show_fail(reason, not _history.is_empty())
+		_enter_fail_state(reason)
 		return
 
-	# Sound for White's move
+	# Sound & feel for White's move
 	if black_in_check:
 		_sfx.play_check()
+		_haptic(24)
+		_board_view.trigger_check_feedback(_current_state.black_king_sq)
 	elif is_capture:
 		_sfx.play_capture()
+		_haptic(20)
 	else:
 		_sfx.play_move()
+		_haptic(12)
 
 	# Opponent's defensive move via live MateSolver
 	_ai_thinking = true
@@ -365,23 +466,21 @@ func _execute_white_move(m: int) -> void:
 
 	if _current_state.is_in_check(ChessConstants.WHITE):
 		_sfx.play_check()
+		_haptic(20)
+		_board_view.trigger_check_feedback(_current_state.white_king_sq)
 	elif ai_cap:
 		_sfx.play_capture()
+		_haptic(14)
 	else:
 		_sfx.play_move()
 
-	# Check if Black checkmated or stalemated White
+	# Check if Black checkmated or stalemated White -> greyscale scene + Undo only
 	if _current_state.generate_legal_moves().is_empty():
 		_sfx.play_fail()
-		_level_finished = true
-		_ai_thinking = false
-		_board_view.input_enabled = false
-		_update_hud()
+		_haptic(30)
+		_board_view.shake_camera(0.045, 0.18)
 		var reason2: String = "Checkmated!" if _current_state.is_in_check(ChessConstants.WHITE) else "Stalemate!"
-		await get_tree().create_timer(0.25).timeout
-		if _active_level != req_level or not _level_finished:
-			return
-		_win_fail_banner.show_fail(reason2, not _history.is_empty())
+		_enter_fail_state(reason2)
 		return
 
 	_ai_thinking = false
@@ -389,9 +488,65 @@ func _execute_white_move(m: int) -> void:
 	_update_hud()
 
 
+func _set_bg_greyscale(enabled: bool) -> void:
+	if _bg_mat == null:
+		return
+	if _bg_gray_tween and _bg_gray_tween.is_valid():
+		_bg_gray_tween.kill()
+	var target: float = 0.90 if enabled else 0.0
+	var current: float = float(_bg_mat.get_shader_parameter("desaturate"))
+	_bg_gray_tween = create_tween()
+	_bg_gray_tween.tween_method(
+		func(v: float): _bg_mat.set_shader_parameter("desaturate", v),
+		current,
+		target,
+		0.26
+	)
+
+
+func _enter_fail_state(reason: String) -> void:
+	_level_finished = true
+	_ai_thinking = false
+	_board_view.input_enabled = false
+	_set_bg_greyscale(true)
+	_board_view.set_greyscale(true)
+
+	# Never hide Hint or Undo — mute Hint and highlight Undo so player can immediately undo and continue
+	_bottom_bar.visible = true
+	_hint_btn.visible = true
+	_hint_btn.disabled = true
+	_undo_btn.visible = true
+	_undo_btn.disabled = _history.is_empty()
+	_moves_pill.text = "%s — Tap Undo" % reason
+	_moves_pill.add_theme_color_override("font_color", Color("ffb4b4"))
+
+	if _undo_pulse_tween and _undo_pulse_tween.is_valid():
+		_undo_pulse_tween.kill()
+	if not _history.is_empty():
+		_undo_btn.pivot_offset = _undo_btn.size * 0.5
+		_undo_pulse_tween = create_tween().set_loops()
+		_undo_pulse_tween.tween_property(_undo_btn, "scale", Vector2(1.10, 1.10), 0.45).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		_undo_pulse_tween.tween_property(_undo_btn, "scale", Vector2.ONE, 0.45).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+
+func _exit_fail_state() -> void:
+	if _undo_pulse_tween and _undo_pulse_tween.is_valid():
+		_undo_pulse_tween.kill()
+	if _undo_btn != null:
+		_undo_btn.scale = Vector2.ONE
+	if _hint_btn != null:
+		_hint_btn.visible = true
+	if _bottom_bar != null:
+		_bottom_bar.visible = true
+	_set_bg_greyscale(false)
+	if _board_view != null:
+		_board_view.set_greyscale(false)
+
+
 func _on_undo_pressed() -> void:
 	if _history.is_empty() or _ai_thinking:
 		return
+	_sfx.play_undo()
 	var snap: Dictionary = _history.pop_back()
 	_current_state = snap.state.clone()
 	_moves_left = int(snap.moves_left)
@@ -399,7 +554,9 @@ func _on_undo_pressed() -> void:
 	_hint_stage = 0
 	_cached_hint_move = 0
 	_undo_prompt_seq += 1
-	_win_fail_banner.visible = false
+	_exit_fail_state()
+	if _checkmate_banner != null:
+		_checkmate_banner.visible = false
 	_board_view.set_puzzle_state(_current_state, true)
 	_board_view.input_enabled = true
 	_update_hud()
@@ -408,6 +565,7 @@ func _on_undo_pressed() -> void:
 func _restart_level() -> void:
 	if _initial_state == null or _ai_thinking:
 		return
+	_sfx.play_ui_tap()
 	_history.clear()
 	_current_state = _initial_state.clone()
 	_moves_left = _target_mate_n
@@ -415,7 +573,9 @@ func _restart_level() -> void:
 	_hint_stage = 0
 	_cached_hint_move = 0
 	_undo_prompt_seq += 1
-	_win_fail_banner.visible = false
+	_exit_fail_state()
+	if _checkmate_banner != null:
+		_checkmate_banner.visible = false
 	_board_view.set_puzzle_state(_current_state, true)
 	_board_view.input_enabled = true
 	_update_hud()
@@ -428,6 +588,7 @@ func _on_hint_pressed() -> void:
 	if _hint_stage == 0:
 		var best_m: int = _solver.get_hint_move(_current_state, _moves_left)
 		if best_m == 0:
+			_sfx.play_fail()
 			_show_undo_hint_prompt()
 			return
 		_cached_hint_move = best_m
@@ -435,12 +596,9 @@ func _on_hint_pressed() -> void:
 	elif _hint_stage == 1:
 		_hint_stage = 2
 
+	_sfx.play_hint(_hint_stage)
+	_haptic(10)
 	_board_view.show_hint_stage(_cached_hint_move, _hint_stage)
-
-	var tw := create_tween()
-	_hint_btn.pivot_offset = _hint_btn.size * 0.5
-	tw.tween_property(_hint_btn, "scale", Vector2(1.10, 1.10), 0.08)
-	tw.tween_property(_hint_btn, "scale", Vector2.ONE, 0.10)
 
 
 func _show_undo_hint_prompt() -> void:
@@ -466,5 +624,8 @@ func _on_next_level_requested() -> void:
 func _toggle_sound() -> void:
 	SaveManager.sound_enabled = not SaveManager.sound_enabled
 	SaveManager.save_progress()
+	_sfx.set_sound_enabled(SaveManager.sound_enabled)
+	if SaveManager.sound_enabled:
+		_sfx.play_ui_tap()
 	_sound_btn.icon_kind = CircleIconButton.IconKind.SOUND_ON if SaveManager.sound_enabled else CircleIconButton.IconKind.SOUND_OFF
 	_sound_btn.queue_redraw()

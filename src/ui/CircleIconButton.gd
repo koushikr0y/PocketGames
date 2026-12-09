@@ -14,6 +14,9 @@ var _fg_normal: Color = Color(0.14, 0.16, 0.19)
 var _fg_disabled: Color = Color(0.25, 0.28, 0.32, 0.55)
 
 
+var _press_tween: Tween
+
+
 func _ready() -> void:
 	flat = true
 	focus_mode = Control.FOCUS_NONE
@@ -22,6 +25,28 @@ func _ready() -> void:
 		custom_minimum_size = Vector2(168, 168)
 	else:
 		custom_minimum_size = Vector2(112, 112)
+	pivot_offset = custom_minimum_size * 0.5
+	resized.connect(func(): pivot_offset = size * 0.5)
+	button_down.connect(_on_btn_down)
+	button_up.connect(_on_btn_up)
+
+
+func _on_btn_down() -> void:
+	if disabled:
+		return
+	if _press_tween and _press_tween.is_valid():
+		_press_tween.kill()
+	pivot_offset = size * 0.5
+	_press_tween = create_tween()
+	_press_tween.tween_property(self, "scale", Vector2(0.90, 0.90), 0.06).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+
+
+func _on_btn_up() -> void:
+	if _press_tween and _press_tween.is_valid():
+		_press_tween.kill()
+	pivot_offset = size * 0.5
+	_press_tween = create_tween()
+	_press_tween.tween_property(self, "scale", Vector2.ONE, 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 
 func _notification(what: int) -> void:
