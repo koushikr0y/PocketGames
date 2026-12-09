@@ -112,8 +112,8 @@ func open_popup() -> void:
 
 	var min_sz := _panel.get_combined_minimum_size()
 	_panel.size = min_sz
-	var target_x: float = (vp_sz.x - min_sz.x) * 0.5
-	var target_y: float = vp_sz.y - min_sz.y - _bottom_offset
+	var target_x: float = maxf(16.0, (vp_sz.x - min_sz.x) * 0.5)
+	var target_y: float = maxf(16.0, vp_sz.y - min_sz.y - _bottom_offset)
 	_panel.pivot_offset = min_sz * 0.5
 	_panel.position = Vector2(target_x, target_y + 44.0)
 	_panel.scale = Vector2(0.90, 0.90)

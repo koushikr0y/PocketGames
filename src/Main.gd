@@ -237,6 +237,16 @@ void fragment() {
 	)
 	add_child(_promo_popup)
 
+	# Smooth fade-in from #000000 when transitioning from Splash.tscn
+	var entry_veil := ColorRect.new()
+	entry_veil.color = Color(0.0, 0.0, 0.0, 1.0)
+	entry_veil.set_anchors_preset(Control.PRESET_FULL_RECT)
+	entry_veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(entry_veil)
+	var veil_tw := create_tween()
+	veil_tw.tween_property(entry_veil, "modulate:a", 0.0, 0.25).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	veil_tw.tween_callback(entry_veil.queue_free)
+
 
 func _apply_safe_area_margins() -> void:
 	if _root_margin == null:

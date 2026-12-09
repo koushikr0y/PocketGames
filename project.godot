@@ -15,11 +15,11 @@ compatibility/default_parent_skeleton_in_mesh_instance_3d=true
 [application]
 
 config/name="Pocket Chess"
-run/main_scene="res://scenes/Main.tscn"
+run/main_scene="res://scenes/Splash.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
-boot_splash/bg_color=Color(0.223529, 0.419608, 0.54902, 1)
+boot_splash/bg_color=Color(0, 0, 0, 1)
 boot_splash/show_image=false
-boot_splash/fullsize=false
+boot_splash/stretch_mode=0
 config/icon="res://assets/android_icon_192.png"
 
 [autoload]
@@ -31,12 +31,12 @@ LevelManager="*res://src/autoload/LevelManager.gd"
 
 window/size/viewport_width=1080
 window/size/viewport_height=1920
-window/size/mode.android=3
 window/size/window_width_override=540
 window/size/window_height_override=960
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 window/handheld/orientation=1
+window/size/mode.android=3
 
 [input_devices]
 

@@ -216,7 +216,8 @@ void fragment() {
 	_viewport = SubViewport.new()
 	_viewport.transparent_bg = true
 	_viewport.own_world_3d = true
-	_viewport.msaa_3d = Viewport.MSAA_4X
+	# MSAA on a transparent SubViewport under mobile GLES3 can fail FBO creation or crash drivers
+	_viewport.msaa_3d = Viewport.MSAA_DISABLED if OS.has_feature("mobile") else Viewport.MSAA_4X
 	_viewport_container.add_child(_viewport)
 
 	_world_root = Node3D.new()

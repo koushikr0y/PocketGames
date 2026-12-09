@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 240" fill="none">
+  <defs>
+    <filter id="cyanGlow" x="-25%" y="-35%" width="150%" height="170%">
+      <feGaussianBlur stdDeviation="12" result="blur"/>
+      <feColorMatrix in="blur" type="matrix" values="0 0 0 0 0.22  0 0 0 0 0.74  0 0 0 0 0.97  0 0 0 0.65 0" result="colored"/>
+      <feMerge>
+        <feMergeNode in="colored"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+  <text x="460" y="160" text-anchor="middle" font-family="'Noto Sans', Inter, Ubuntu, system-ui, -apple-system, sans-serif" font-size="134" letter-spacing="-3">
+    <tspan font-weight="700" fill="#FFFFFF">intent</tspan><tspan font-weight="500" fill="#4FD1FF" filter="url(#cyanGlow)">dev</tspan>
+  </text>
+</svg>
