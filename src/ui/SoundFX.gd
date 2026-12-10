@@ -6,7 +6,8 @@ extends Node
 ## UI/hint/undo chimes, and a seamlessly looping ambient background track.
 
 const SAMPLE_RATE: int = 22050
-const SFX_POOL_SIZE: int = 4
+const SFX_POOL_SIZE: int = 8
+const TAIL_GUARD_SAMPLES: int = 512
 const MUSIC_VOLUME_DB: float = -16.0
 
 var _sfx_players: Array[AudioStreamPlayer] = []
@@ -120,8 +121,16 @@ func _is_sound_enabled() -> bool:
 func _play_sfx(stream: AudioStreamWAV, pitch: float = 1.0, vol_db: float = 0.0) -> void:
 	if not _is_sound_enabled() or stream == null or _sfx_players.is_empty():
 		return
-	var p: AudioStreamPlayer = _sfx_players[_sfx_cursor]
-	_sfx_cursor = (_sfx_cursor + 1) % _sfx_players.size()
+	var p: AudioStreamPlayer = null
+	for cand in _sfx_players:
+		if not cand.playing:
+			p = cand
+			break
+	if p == null:
+		p = _sfx_players[_sfx_cursor]
+		_sfx_cursor = (_sfx_cursor + 1) % _sfx_players.size()
+		if p.playing:
+			p.stop()
 	p.stream = stream
 	p.pitch_scale = pitch
 	p.volume_db = vol_db
@@ -318,12 +327,25 @@ static func synthesize_ambient_loop() -> AudioStreamWAV:
 
 
 static func _wrap_wav(pcm: PackedByteArray, looping: bool, sample_count: int) -> AudioStreamWAV:
+	# Append trailing guard frames so Godot's resampler cubic/SIMD lookahead never reads past pcm on mobile AudioTrack
+	var padded := PackedByteArray()
+	var raw_bytes: int = sample_count * 2
+	padded.resize(raw_bytes + TAIL_GUARD_SAMPLES * 2)
+	padded.fill(0)
+	var copy_len: int = mini(pcm.size(), raw_bytes)
+	for i in range(copy_len):
+		padded[i] = pcm[i]
+	if looping and copy_len >= 64:
+		var seam_bytes: int = mini(64, copy_len)
+		for j in range(seam_bytes):
+			padded[raw_bytes + j] = padded[j]
+
 	var wav := AudioStreamWAV.new()
 	wav.format = AudioStreamWAV.FORMAT_16_BITS
 	wav.mix_rate = SAMPLE_RATE
-	wav.data = pcm
+	wav.data = padded
 	if looping:
 		wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
 		wav.loop_begin = 0
-		wav.loop_end = sample_count
+		wav.loop_end = maxi(1, sample_count - 1)
 	return wav

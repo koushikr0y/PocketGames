@@ -13,6 +13,7 @@ var _shadow: MeshInstance3D
 var _shadow_mat: StandardMaterial3D
 var _tween: Tween
 var _fx_tween: Tween
+var _rest_render_priority: int = 4
 
 
 func _init() -> void:
@@ -55,11 +56,13 @@ func setup(p_code: int, sq: int, row_y: int) -> void:
 	var tex_path: String = ChessConstants.piece_texture_path(p_code)
 	if tex_path != "" and ResourceLoader.exists(tex_path):
 		_sprite.texture = load(tex_path)
-	_sprite.render_priority = 4 + row_y * 2
+	_rest_render_priority = 4 + row_y * 2
+	_sprite.render_priority = _rest_render_priority
 
 
 func set_row_priority(row_y: int) -> void:
-	_sprite.render_priority = 4 + row_y * 2
+	_rest_render_priority = 4 + row_y * 2
+	_sprite.render_priority = _rest_render_priority
 
 
 func _reset_tweens() -> void:
@@ -67,6 +70,20 @@ func _reset_tweens() -> void:
 		_tween.kill()
 	if _fx_tween and _fx_tween.is_valid():
 		_fx_tween.kill()
+	_restore_rest_pose()
+
+
+func _restore_rest_pose() -> void:
+	_pivot.basis = Basis.IDENTITY
+	_pivot.position = Vector3(0.0, 0.022, 0.26)
+	_sprite.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_sprite.rotation = Vector3.ZERO
+	_sprite.scale = Vector3.ONE
+	_sprite.render_priority = _rest_render_priority
+	_shadow.position = Vector3(0.04, 0.004, 0.14)
+	_shadow.scale = Vector3.ONE
+	if _shadow_mat != null:
+		_shadow_mat.albedo_color.a = 0.34
 
 
 func play_spawn_pop(delay: float) -> void:
@@ -99,38 +116,66 @@ func set_selected(selected: bool) -> void:
 		_fx_tween.tween_property(_shadow, "scale", Vector3.ONE, 0.10)
 
 
-func move_to_world(target_pos: Vector3, duration: float = 0.18, arc_height: float = 0.18) -> void:
+func move_to_world(
+	target_pos: Vector3,
+	duration: float = 0.25,
+	arc_height: float = 0.22,
+	cam_basis: Basis = Basis.IDENTITY,
+	is_capture: bool = false
+) -> void:
+	var start_pos: Vector3 = position
 	_reset_tweens()
-	_pivot.position = Vector3(0.0, 0.022, 0.26)
-	_sprite.scale = Vector3.ONE
 	_sprite.modulate = Color.WHITE
-	_shadow.scale = Vector3.ONE
-	if _shadow_mat != null:
-		_shadow_mat.albedo_color.a = 0.34
 
 	if duration <= 0.0:
 		position = target_pos
 		return
 
+	var use_3d_tilt: bool = cam_basis != Basis.IDENTITY
+	if use_3d_tilt:
+		_pivot.basis = cam_basis
+		_sprite.billboard = BaseMaterial3D.BILLBOARD_DISABLED
+	_sprite.render_priority = 42
+
+	var delta: Vector3 = target_pos - start_pos
+	var xz_dist: float = Vector2(delta.x, delta.z).length()
+	var dir_x: float = (delta.x / xz_dist) if xz_dist > 0.001 else 0.0
+	var dir_z: float = (delta.z / xz_dist) if xz_dist > 0.001 else 0.0
+	var swell_amp: float = 0.11 if is_capture else 0.08
+
 	_tween = create_tween()
-	_tween.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	_tween.tween_property(self, "position", target_pos, duration)
+	_tween.tween_method(
+		func(t: float) -> void:
+			var slide_t: float = 1.0 - pow(1.0 - t, 2.4)
+			var arc: float = sin(t * PI)
+			position = start_pos.lerp(target_pos, slide_t)
+			_pivot.position.y = 0.022 + arc * arc_height
+			var s: float = 1.0 + arc * swell_amp
+			_sprite.scale = Vector3(s, s, 1.0)
+			if use_3d_tilt:
+				var pitch_deg: float = clampf(dir_z * 15.0 - 4.0, -18.0, 18.0) * arc
+				var roll_deg: float = -dir_x * 13.0 * arc
+				var yaw_deg: float = dir_x * 9.0 * arc
+				_sprite.rotation_degrees = Vector3(pitch_deg, yaw_deg, roll_deg)
+			_shadow.position = Vector3(0.04 + 0.09 * arc, 0.004, 0.14 + 0.12 * arc)
+			var sh_s: float = 1.0 - 0.30 * arc
+			_shadow.scale = Vector3(sh_s, sh_s, sh_s)
+			if _shadow_mat != null:
+				_shadow_mat.albedo_color.a = 0.34 * (1.0 - 0.44 * arc),
+		0.0,
+		1.0,
+		duration
+	)
+	_tween.tween_callback(_on_move_landed)
 
+
+func _on_move_landed() -> void:
+	_restore_rest_pose()
+	if _fx_tween and _fx_tween.is_valid():
+		_fx_tween.kill()
 	_fx_tween = create_tween()
-	if arc_height > 0.0:
-		_fx_tween.set_parallel(true)
-		_fx_tween.tween_property(_pivot, "position:y", 0.022 + arc_height, duration * 0.45).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-		_fx_tween.tween_property(_shadow, "scale", Vector3(0.76, 0.76, 0.76), duration * 0.45)
-		_fx_tween.chain().set_parallel(true)
-		_fx_tween.tween_property(_pivot, "position:y", 0.022, duration * 0.55).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-		_fx_tween.tween_property(_shadow, "scale", Vector3.ONE, duration * 0.55)
-		_fx_tween.chain()
-	else:
-		_fx_tween.tween_interval(duration)
-
-	# Tactile landing squash-and-stretch
-	_fx_tween.tween_property(_sprite, "scale", Vector3(1.10, 0.90, 1.0), 0.055)
-	_fx_tween.tween_property(_sprite, "scale", Vector3.ONE, 0.095).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_fx_tween.tween_property(_sprite, "scale", Vector3(1.13, 0.87, 1.0), 0.052).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	_fx_tween.tween_property(_sprite, "scale", Vector3.ONE, 0.115).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 
 func play_check_shudder() -> void:

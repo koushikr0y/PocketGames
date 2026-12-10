@@ -35,6 +35,7 @@ var _tex_soft_shadow: Texture2D
 var _tex_square_glow: Texture2D
 
 var _piece_nodes: Dictionary = {} # sq -> PieceNode
+var _tile_nodes: Dictionary = {} # sq -> MeshInstance3D
 var _board_plane: Plane = Plane(Vector3.UP, TILE_TOP_Y)
 
 var _selected_sq: int = -1
@@ -302,11 +303,16 @@ func apply_visual_move(m: int, new_state: ChessState) -> void:
 		var ty: int = state.sq_y(to_sq)
 		pnode.square = to_sq
 		pnode.set_row_priority(ty)
-		var is_knight: bool = (state.board[to_sq] & 7) == ChessConstants.TYPE_KNIGHT
-		var arc_h: float = 0.28 if is_knight else (0.20 if is_capture else 0.13)
-		pnode.move_to_world(_tile_top_center(to_sq), 0.18, arc_h)
 		if promo != ChessConstants.TYPE_NONE:
 			pnode.setup(state.board[to_sq], to_sq, ty)
+		var is_knight: bool = (state.board[to_sq] & 7) == ChessConstants.TYPE_KNIGHT
+		var arc_h: float = 0.36 if is_knight else (0.28 if is_capture else 0.20)
+		var move_dur: float = 0.25
+		var cam_basis: Basis = _camera.global_transform.basis if _camera != null and _camera.is_inside_tree() else Basis.IDENTITY
+		pnode.move_to_world(_tile_top_center(to_sq), move_dur, arc_h, cam_basis, is_capture)
+		_pulse_tile_impact(to_sq, move_dur * 0.90)
+		if not is_capture:
+			_spawn_landing_ripple(to_sq, move_dur * 0.90)
 	else:
 		_rebuild_all_pieces(false)
 
@@ -518,6 +524,7 @@ func _update_camera_framing() -> void:
 
 
 func _rebuild_tiles(animate_intro: bool = false) -> void:
+	_tile_nodes.clear()
 	for c in _tiles_root.get_children():
 		c.queue_free()
 	if state == null:
@@ -542,6 +549,7 @@ func _rebuild_tiles(animate_intro: bool = false) -> void:
 			tile.material_override = _mat_light_tile if ((x + y) % 2 == 0) else _mat_dark_tile
 			tile.position = Vector3(float(x), 0.0, float(y))
 			_tiles_root.add_child(tile)
+			_tile_nodes[y * state.width + x] = tile
 
 			# Soft ground drop shadow beneath each active tile
 			var sh := MeshInstance3D.new()
@@ -657,6 +665,47 @@ func _tile_top_center(sq: int) -> Vector3:
 	return Vector3(float(x), TILE_TOP_Y, float(y))
 
 
+func _pulse_tile_impact(sq: int, delay: float) -> void:
+	if not _tile_nodes.has(sq):
+		return
+	var tile: MeshInstance3D = _tile_nodes[sq]
+	if not is_instance_valid(tile):
+		return
+	var tw := tile.create_tween()
+	tw.tween_interval(delay)
+	tw.tween_property(tile, "position:y", -0.036, 0.055).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(tile, "position:y", 0.0, 0.14).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+
+func _spawn_landing_ripple(sq: int, delay: float) -> void:
+	if state == null or sq < 0 or not state.is_sq_valid(sq):
+		return
+	var ring_mi := MeshInstance3D.new()
+	var ring_quad := QuadMesh.new()
+	ring_quad.size = Vector2(0.88, 0.88)
+	ring_mi.mesh = ring_quad
+	ring_mi.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
+	ring_mi.position = _tile_top_center(sq) + Vector3(0.0, 0.008, 0.0)
+	ring_mi.scale = Vector3(0.30, 0.30, 1.0)
+	ring_mi.visible = false
+
+	var ring_mat := StandardMaterial3D.new()
+	ring_mat.albedo_texture = _tex_ring
+	ring_mat.albedo_color = Color(1.0, 0.96, 0.84, 0.48)
+	ring_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	ring_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	ring_mat.render_priority = 40
+	ring_mi.material_override = ring_mat
+	_overlays_root.add_child(ring_mi)
+
+	var rtw := ring_mi.create_tween()
+	rtw.tween_interval(delay)
+	rtw.tween_callback(func(): ring_mi.visible = true)
+	rtw.tween_property(ring_mi, "scale", Vector3(1.04, 1.04, 1.0), 0.22).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	rtw.parallel().tween_property(ring_mat, "albedo_color:a", 0.0, 0.22)
+	rtw.tween_callback(ring_mi.queue_free)
+
+
 func _raycast_board(pos: Vector2) -> Dictionary:
 	if state == null or _camera == null:
 		return { "hit": false, "world": Vector3.ZERO, "sq": -1 }
@@ -753,7 +802,7 @@ func _handle_pointer_down(pos: Vector2) -> void:
 		_selected_sq = -1 if prev_sq == picked_sq else picked_sq
 		if _selected_sq != -1 and _piece_nodes.has(_selected_sq):
 			_piece_nodes[_selected_sq].set_selected(true)
-			piece_selected.emit(_selected_sq)
+		piece_selected.emit(_selected_sq)
 		_rebuild_overlays()
 		return
 
@@ -761,4 +810,5 @@ func _handle_pointer_down(pos: Vector2) -> void:
 		if _piece_nodes.has(_selected_sq):
 			_piece_nodes[_selected_sq].set_selected(false)
 		_selected_sq = -1
+		piece_selected.emit(-1)
 		_rebuild_overlays()

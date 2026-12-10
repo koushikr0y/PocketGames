@@ -3,7 +3,7 @@ extends Button
 
 ## Crisp vector-drawn circular/icon button matching Pocket Chess UI icons.
 
-enum IconKind { GRID, HINT, UNDO, RESTART, SOUND_ON, SOUND_OFF }
+enum IconKind { GRID, HINT, UNDO, RESTART, SOUND_ON, SOUND_OFF, HELP }
 
 @export var icon_kind: IconKind = IconKind.HINT
 @export var circle_mode: bool = true
@@ -21,10 +21,11 @@ func _ready() -> void:
 	flat = true
 	focus_mode = Control.FOCUS_NONE
 	text = ""
-	if circle_mode:
-		custom_minimum_size = Vector2(168, 168)
-	else:
-		custom_minimum_size = Vector2(112, 112)
+	if custom_minimum_size == Vector2.ZERO:
+		if circle_mode:
+			custom_minimum_size = Vector2(168, 168)
+		else:
+			custom_minimum_size = Vector2(112, 112)
 	pivot_offset = custom_minimum_size * 0.5
 	resized.connect(func(): pivot_offset = size * 0.5)
 	button_down.connect(_on_btn_down)
@@ -89,6 +90,8 @@ func _draw() -> void:
 			_draw_sound(center, r * 0.54, fg, true)
 		IconKind.SOUND_OFF:
 			_draw_sound(center, r * 0.54, fg, false)
+		IconKind.HELP:
+			_draw_help(center, r * 0.54, fg)
 
 
 func _draw_grid(c: Vector2, half: float, col: Color) -> void:
@@ -148,3 +151,14 @@ func _draw_sound(c: Vector2, s: float, col: Color, enabled: bool) -> void:
 	else:
 		draw_line(c + Vector2(s * 0.32, -s * 0.30), c + Vector2(s * 0.75, s * 0.30), col, 5.8, true)
 		draw_line(c + Vector2(s * 0.75, -s * 0.30), c + Vector2(s * 0.32, s * 0.30), col, 5.8, true)
+
+
+func _draw_help(c: Vector2, s: float, col: Color) -> void:
+	var hook_c := c + Vector2(0.0, -s * 0.26)
+	var hook_r: float = s * 0.38
+	draw_arc(hook_c, hook_r, deg_to_rad(-195.0), deg_to_rad(78.0), 22, col, 6.4, true)
+	var arc_end := hook_c + Vector2(cos(deg_to_rad(78.0)), sin(deg_to_rad(78.0))) * hook_r
+	var stem_top := c + Vector2(0.0, s * 0.14)
+	draw_line(arc_end, stem_top, col, 6.4, true)
+	draw_line(stem_top, c + Vector2(0.0, s * 0.34), col, 6.4, true)
+	draw_circle(c + Vector2(0.0, s * 0.64), 4.6, col)

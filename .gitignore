@@ -1,6 +1,7 @@
 # Godot 4+ specific ignores
 .godot/
 build/
+android/
 
 # Godot-specific ignores
 *.translation

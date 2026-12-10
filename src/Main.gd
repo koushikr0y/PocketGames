@@ -18,10 +18,12 @@ var _loading_lbl: Label
 var _board_view: BoardView
 var _hint_btn: CircleIconButton
 var _undo_btn: CircleIconButton
+var _help_btn: CircleIconButton
 var _sound_btn: CircleIconButton
 var _undo_pulse_tween: Tween
 
 var _promo_popup: PromotionPopup
+var _help_popup: HowToPlayPopup
 var _sfx: SoundFX
 
 var _solver: MateSolver = MateSolver.new()
@@ -152,6 +154,18 @@ void fragment() {
 	_moves_pill.add_theme_color_override("font_color", Color(1, 1, 1, 0.94))
 	_pill_panel.add_child(_moves_pill)
 
+	var left_tools := HBoxContainer.new()
+	left_tools.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	left_tools.offset_top = 8
+	left_tools.add_theme_constant_override("separation", 12)
+	top_bar.add_child(left_tools)
+
+	_help_btn = CircleIconButton.new()
+	_help_btn.icon_kind = CircleIconButton.IconKind.HELP
+	_help_btn.circle_mode = false
+	_help_btn.pressed.connect(_on_help_pressed)
+	left_tools.add_child(_help_btn)
+
 	var right_tools := HBoxContainer.new()
 	right_tools.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	right_tools.grow_horizontal = Control.GROW_DIRECTION_BEGIN
@@ -179,9 +193,10 @@ void fragment() {
 	_board_view = BoardView.new()
 	_board_view.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_board_view.move_attempted.connect(_on_player_move_attempted)
-	_board_view.piece_selected.connect(func(_sq: int):
-		_sfx.play_select()
-		_haptic(10)
+	_board_view.piece_selected.connect(func(sq: int):
+		if sq != -1:
+			_sfx.play_select()
+			_haptic(10)
 	)
 	board_holder.add_child(_board_view)
 
@@ -236,6 +251,9 @@ void fragment() {
 		_pending_promo_to = -1
 	)
 	add_child(_promo_popup)
+
+	_help_popup = HowToPlayPopup.new()
+	add_child(_help_popup)
 
 	# Smooth fade-in from #000000 when transitioning from Splash.tscn
 	var entry_veil := ColorRect.new()
@@ -621,6 +639,13 @@ func _on_next_level_requested() -> void:
 	var next_lv: int = _active_level + 1
 	SaveManager.set_current_level(next_lv)
 	_load_level(next_lv)
+
+
+func _on_help_pressed() -> void:
+	_sfx.play_ui_tap()
+	_haptic(8)
+	if _help_popup != null:
+		_help_popup.show_modal()
 
 
 func _toggle_sound() -> void:
