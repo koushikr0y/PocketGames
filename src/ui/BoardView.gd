@@ -37,6 +37,8 @@ var _tex_square_glow: Texture2D
 var _piece_nodes: Dictionary = {} # sq -> PieceNode
 var _tile_nodes: Dictionary = {} # sq -> MeshInstance3D
 var _board_plane: Plane = Plane(Vector3.UP, TILE_TOP_Y)
+var _undo_delay_tween: Tween
+var _pending_undo_flush: Callable
 
 var _selected_sq: int = -1
 
@@ -255,7 +257,20 @@ void fragment() {
 	_world_root.add_child(_pieces_root)
 
 
+func _cancel_pending_undo(flush_pieces: bool) -> void:
+	if _undo_delay_tween and _undo_delay_tween.is_valid():
+		_undo_delay_tween.kill()
+	_undo_delay_tween = null
+	if flush_pieces and _pending_undo_flush.is_valid():
+		var cb := _pending_undo_flush
+		_pending_undo_flush = Callable()
+		cb.call()
+	else:
+		_pending_undo_flush = Callable()
+
+
 func set_puzzle_state(new_state: ChessState, clear_last_move: bool = true, animate_intro: bool = false) -> void:
+	_cancel_pending_undo(false)
 	state = new_state
 	_selected_sq = -1
 	clear_hint()
@@ -278,6 +293,7 @@ func refresh_legal_moves() -> void:
 
 
 func apply_visual_move(m: int, new_state: ChessState) -> void:
+	_cancel_pending_undo(true)
 	var from_sq: int = ChessConstants.move_from(m)
 	var to_sq: int = ChessConstants.move_to(m)
 	var promo: int = ChessConstants.move_promo(m)
@@ -318,6 +334,88 @@ func apply_visual_move(m: int, new_state: ChessState) -> void:
 
 	refresh_legal_moves()
 	_rebuild_overlays()
+
+
+func apply_undo_snapshot(snap: Dictionary, prev_last_from: int = -1, prev_last_to: int = -1) -> void:
+	_cancel_pending_undo(true)
+	var pre_white_state: ChessState = snap.get("state", null)
+	if pre_white_state == null:
+		return
+
+	var w_move: int = int(snap.get("white_move", 0))
+	var ai_move: int = int(snap.get("ai_move", 0))
+	var post_white_state: ChessState = snap.get("post_white_state", null)
+
+	_selected_sq = -1
+	clear_hint()
+	_last_from_sq = prev_last_from
+	_last_to_sq = prev_last_to
+	state = pre_white_state.clone()
+	refresh_legal_moves()
+	_rebuild_overlays()
+
+	var cam_basis: Basis = _camera.global_transform.basis if _camera != null and _camera.is_inside_tree() else Basis.IDENTITY
+	if ai_move != 0 and post_white_state != null:
+		_reverse_single_move(ai_move, post_white_state, 0.18, cam_basis, true)
+		_pending_undo_flush = func() -> void:
+			_reverse_single_move(w_move, pre_white_state, 0.0, cam_basis, false)
+		_undo_delay_tween = create_tween()
+		_undo_delay_tween.tween_interval(0.16)
+		_undo_delay_tween.tween_callback(func() -> void:
+			_pending_undo_flush = Callable()
+			_reverse_single_move(w_move, pre_white_state, 0.24, cam_basis, true)
+		)
+	elif w_move != 0:
+		_reverse_single_move(w_move, pre_white_state, 0.24, cam_basis, true)
+	else:
+		_rebuild_all_pieces(false)
+
+
+func _reverse_single_move(m: int, pre_state: ChessState, duration: float, cam_basis: Basis, with_fx: bool) -> void:
+	if m == 0 or pre_state == null:
+		return
+	var from_sq: int = ChessConstants.move_from(m)
+	var to_sq: int = ChessConstants.move_to(m)
+	var promo: int = ChessConstants.move_promo(m)
+	var restored_piece: int = pre_state.board[from_sq]
+	var uncaptured_piece: int = pre_state.board[to_sq]
+
+	if _piece_nodes.has(to_sq):
+		var pnode: PieceNode = _piece_nodes[to_sq]
+		_piece_nodes.erase(to_sq)
+		_piece_nodes[from_sq] = pnode
+		var ty: int = pre_state.sq_y(from_sq)
+		pnode.square = from_sq
+		pnode.set_row_priority(ty)
+		if promo != ChessConstants.TYPE_NONE and restored_piece != ChessConstants.EMPTY:
+			pnode.setup(restored_piece, from_sq, ty)
+		var is_knight: bool = (restored_piece & 7) == ChessConstants.TYPE_KNIGHT
+		var arc_h: float = 0.34 if is_knight else 0.22
+		pnode.move_to_world(_tile_top_center(from_sq), duration, arc_h, cam_basis, false)
+		if with_fx and duration > 0.0:
+			_pulse_tile_impact(from_sq, duration * 0.90)
+			_spawn_landing_ripple(from_sq, duration * 0.90)
+	else:
+		# Safety fallback if visual node wasn't tracked at to_sq
+		for sq in _piece_nodes.keys():
+			_piece_nodes[sq].queue_free()
+		_piece_nodes.clear()
+		var tmp_state := state
+		state = pre_state
+		_rebuild_all_pieces(false)
+		state = tmp_state
+		return
+
+	if uncaptured_piece != ChessConstants.EMPTY:
+		var cap_node := PieceNode.new()
+		_pieces_root.add_child(cap_node)
+		cap_node.set_shadow_texture(_tex_piece_shadow)
+		var cap_y: int = pre_state.sq_y(to_sq)
+		cap_node.setup(uncaptured_piece, to_sq, cap_y)
+		cap_node.position = _tile_top_center(to_sq)
+		if with_fx and duration > 0.0:
+			cap_node.play_spawn_pop(duration * 0.28)
+		_piece_nodes[to_sq] = cap_node
 
 
 func shake_camera(strength: float, duration: float) -> void:

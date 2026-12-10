@@ -414,13 +414,18 @@ func _on_promotion_chosen(promo_type: int) -> void:
 func _execute_white_move(m: int) -> void:
 	_reset_transient_ui(false)
 	# Save undo snapshot before White moves
-	_history.append({
+	var snap := {
 		"state": _current_state.clone(),
+		"post_white_state": null,
 		"moves_left": _moves_left,
-	})
+		"white_move": m,
+		"ai_move": 0,
+	}
+	_history.append(snap)
 
 	var is_capture: bool = (_current_state.board[ChessConstants.move_to(m)] != ChessConstants.EMPTY)
 	_current_state.apply_move(m)
+	snap.post_white_state = _current_state.clone()
 	_moves_left -= 1
 	_board_view.apply_visual_move(m, _current_state.clone())
 	_pop_moves_pill()
@@ -492,6 +497,7 @@ func _execute_white_move(m: int) -> void:
 
 	var ai_cap: bool = (_current_state.board[ChessConstants.move_to(reply)] != ChessConstants.EMPTY)
 	_current_state.apply_move(reply)
+	snap.ai_move = reply
 	_board_view.apply_visual_move(reply, _current_state.clone())
 
 	if _current_state.is_in_check(ChessConstants.WHITE):
@@ -582,7 +588,19 @@ func _on_undo_pressed() -> void:
 	_moves_left = int(snap.moves_left)
 	_level_finished = false
 	_reset_transient_ui()
-	_board_view.set_puzzle_state(_current_state, true)
+
+	var prev_from: int = -1
+	var prev_to: int = -1
+	if not _history.is_empty():
+		var prev_snap: Dictionary = _history.back()
+		var last_m: int = int(prev_snap.get("ai_move", 0))
+		if last_m == 0:
+			last_m = int(prev_snap.get("white_move", 0))
+		if last_m != 0:
+			prev_from = ChessConstants.move_from(last_m)
+			prev_to = ChessConstants.move_to(last_m)
+
+	_board_view.apply_undo_snapshot(snap, prev_from, prev_to)
 	_board_view.input_enabled = true
 	_update_hud()
 
