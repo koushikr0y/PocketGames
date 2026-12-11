@@ -77,21 +77,22 @@ func _draw() -> void:
 	else:
 		fg = Color(1, 1, 1, 0.45 if disabled else 0.96)
 
+	var stroke_scale: float = clampf(r / 76.0, 0.62, 1.15)
 	match icon_kind:
 		IconKind.GRID:
 			_draw_grid(center, r * 0.58, fg)
 		IconKind.HINT:
-			_draw_lightbulb(center, r * 0.60, fg)
+			_draw_lightbulb(center, r * 0.60, fg, stroke_scale)
 		IconKind.UNDO:
-			_draw_undo(center, r * 0.48, fg)
+			_draw_undo(center, r * 0.48, fg, stroke_scale)
 		IconKind.RESTART:
-			_draw_restart(center, r * 0.52, fg)
+			_draw_restart(center, r * 0.52, fg, stroke_scale)
 		IconKind.SOUND_ON:
-			_draw_sound(center, r * 0.54, fg, true)
+			_draw_sound(center, r * 0.54, fg, true, stroke_scale)
 		IconKind.SOUND_OFF:
-			_draw_sound(center, r * 0.54, fg, false)
+			_draw_sound(center, r * 0.54, fg, false, stroke_scale)
 		IconKind.HELP:
-			_draw_help(center, r * 0.54, fg)
+			_draw_help(center, r * 0.54, fg, stroke_scale)
 
 
 func _draw_grid(c: Vector2, half: float, col: Color) -> void:
@@ -102,10 +103,10 @@ func _draw_grid(c: Vector2, half: float, col: Color) -> void:
 			draw_circle(c + Vector2(float(gx) * step, float(gy) * step), dot_r, col)
 
 
-func _draw_lightbulb(c: Vector2, s: float, col: Color) -> void:
+func _draw_lightbulb(c: Vector2, s: float, col: Color, sw: float = 1.0) -> void:
 	var bulb_c := c + Vector2(0, -s * 0.08)
 	var bulb_r: float = s * 0.46
-	draw_arc(bulb_c, bulb_r, 0.0, TAU, 32, col, 6.2, true)
+	draw_arc(bulb_c, bulb_r, 0.0, TAU, 32, col, 6.2 * sw, true)
 	# Base cap
 	var base_rect := Rect2(c + Vector2(-s * 0.24, s * 0.40), Vector2(s * 0.48, s * 0.22))
 	draw_rect(base_rect, col)
@@ -113,29 +114,29 @@ func _draw_lightbulb(c: Vector2, s: float, col: Color) -> void:
 	for i in range(7):
 		var ang: float = deg_to_rad(-210.0 + float(i) * 40.0)
 		var dir := Vector2(cos(ang), sin(ang))
-		draw_line(bulb_c + dir * (bulb_r + 7.0), bulb_c + dir * (bulb_r + 17.0), col, 5.2, true)
+		draw_line(bulb_c + dir * (bulb_r + 7.0 * sw), bulb_c + dir * (bulb_r + 17.0 * sw), col, 5.2 * sw, true)
 
 
-func _draw_undo(c: Vector2, s: float, col: Color) -> void:
+func _draw_undo(c: Vector2, s: float, col: Color, sw: float = 1.0) -> void:
 	var arc_c := c + Vector2(s * 0.10, s * 0.14)
-	draw_arc(arc_c, s * 0.78, deg_to_rad(-115.0), deg_to_rad(85.0), 28, col, 7.2, true)
+	draw_arc(arc_c, s * 0.78, deg_to_rad(-115.0), deg_to_rad(85.0), 28, col, 7.2 * sw, true)
 	# Horizontal top connector + arrow head pointing left
 	var top_pt := arc_c + Vector2(0.0, -s * 0.78)
 	var tip := top_pt + Vector2(-s * 0.68, 0.0)
-	draw_line(top_pt, tip + Vector2(7.0, 0.0), col, 7.2, true)
-	draw_line(tip, tip + Vector2(s * 0.36, -s * 0.30), col, 7.2, true)
-	draw_line(tip, tip + Vector2(s * 0.36, s * 0.30), col, 7.2, true)
+	draw_line(top_pt, tip + Vector2(7.0 * sw, 0.0), col, 7.2 * sw, true)
+	draw_line(tip, tip + Vector2(s * 0.36, -s * 0.30), col, 7.2 * sw, true)
+	draw_line(tip, tip + Vector2(s * 0.36, s * 0.30), col, 7.2 * sw, true)
 
 
-func _draw_restart(c: Vector2, s: float, col: Color) -> void:
-	draw_arc(c, s * 0.72, deg_to_rad(-45.0), deg_to_rad(250.0), 28, col, 6.4, true)
+func _draw_restart(c: Vector2, s: float, col: Color, sw: float = 1.0) -> void:
+	draw_arc(c, s * 0.72, deg_to_rad(-45.0), deg_to_rad(250.0), 28, col, 6.4 * sw, true)
 	var end_ang := deg_to_rad(-45.0)
 	var tip := c + Vector2(cos(end_ang), sin(end_ang)) * (s * 0.72)
-	draw_line(tip, tip + Vector2(-s * 0.36, -s * 0.08), col, 6.4, true)
-	draw_line(tip, tip + Vector2(s * 0.08, -s * 0.36), col, 6.4, true)
+	draw_line(tip, tip + Vector2(-s * 0.36, -s * 0.08), col, 6.4 * sw, true)
+	draw_line(tip, tip + Vector2(s * 0.08, -s * 0.36), col, 6.4 * sw, true)
 
 
-func _draw_sound(c: Vector2, s: float, col: Color, enabled: bool) -> void:
+func _draw_sound(c: Vector2, s: float, col: Color, enabled: bool, sw: float = 1.0) -> void:
 	var poly := PackedVector2Array([
 		c + Vector2(-s * 0.55, -s * 0.22),
 		c + Vector2(-s * 0.22, -s * 0.22),
@@ -146,19 +147,19 @@ func _draw_sound(c: Vector2, s: float, col: Color, enabled: bool) -> void:
 	])
 	draw_colored_polygon(poly, col)
 	if enabled:
-		draw_arc(c + Vector2(s * 0.18, 0.0), s * 0.35, deg_to_rad(-50.0), deg_to_rad(50.0), 14, col, 5.2, true)
-		draw_arc(c + Vector2(s * 0.18, 0.0), s * 0.62, deg_to_rad(-50.0), deg_to_rad(50.0), 16, col, 5.2, true)
+		draw_arc(c + Vector2(s * 0.18, 0.0), s * 0.35, deg_to_rad(-50.0), deg_to_rad(50.0), 14, col, 5.2 * sw, true)
+		draw_arc(c + Vector2(s * 0.18, 0.0), s * 0.62, deg_to_rad(-50.0), deg_to_rad(50.0), 16, col, 5.2 * sw, true)
 	else:
-		draw_line(c + Vector2(s * 0.32, -s * 0.30), c + Vector2(s * 0.75, s * 0.30), col, 5.8, true)
-		draw_line(c + Vector2(s * 0.75, -s * 0.30), c + Vector2(s * 0.32, s * 0.30), col, 5.8, true)
+		draw_line(c + Vector2(s * 0.32, -s * 0.30), c + Vector2(s * 0.75, s * 0.30), col, 5.8 * sw, true)
+		draw_line(c + Vector2(s * 0.75, -s * 0.30), c + Vector2(s * 0.32, s * 0.30), col, 5.8 * sw, true)
 
 
-func _draw_help(c: Vector2, s: float, col: Color) -> void:
+func _draw_help(c: Vector2, s: float, col: Color, sw: float = 1.0) -> void:
 	var hook_c := c + Vector2(0.0, -s * 0.26)
 	var hook_r: float = s * 0.38
-	draw_arc(hook_c, hook_r, deg_to_rad(-195.0), deg_to_rad(78.0), 22, col, 6.4, true)
+	draw_arc(hook_c, hook_r, deg_to_rad(-195.0), deg_to_rad(78.0), 22, col, 6.4 * sw, true)
 	var arc_end := hook_c + Vector2(cos(deg_to_rad(78.0)), sin(deg_to_rad(78.0))) * hook_r
 	var stem_top := c + Vector2(0.0, s * 0.14)
-	draw_line(arc_end, stem_top, col, 6.4, true)
-	draw_line(stem_top, c + Vector2(0.0, s * 0.34), col, 6.4, true)
-	draw_circle(c + Vector2(0.0, s * 0.64), 4.6, col)
+	draw_line(arc_end, stem_top, col, 6.4 * sw, true)
+	draw_line(stem_top, c + Vector2(0.0, s * 0.34), col, 6.4 * sw, true)
+	draw_circle(c + Vector2(0.0, s * 0.64), 4.6 * sw, col)

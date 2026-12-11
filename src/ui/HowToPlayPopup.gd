@@ -7,6 +7,8 @@ signal closed
 
 var _backdrop: ColorRect
 var _card: PanelContainer
+var _title_lbl: Label
+var _steps_box: VBoxContainer
 var _anim_tween: Tween
 
 
@@ -46,21 +48,27 @@ func _ready() -> void:
 	vbox.add_theme_constant_override("separation", 24)
 	_card.add_child(vbox)
 
-	var title := Label.new()
-	title.text = "How to Play"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 46)
-	title.add_theme_color_override("font_color", Color.WHITE)
-	vbox.add_child(title)
+	_title_lbl = Label.new()
+	_title_lbl.text = "How to Play"
+	_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_title_lbl.add_theme_font_size_override("font_size", 46)
+	_title_lbl.add_theme_color_override("font_color", Color.WHITE)
+	vbox.add_child(_title_lbl)
 
 	var divider := ColorRect.new()
 	divider.custom_minimum_size = Vector2(0, 2)
 	divider.color = Color(1.0, 1.0, 1.0, 0.10)
 	vbox.add_child(divider)
 
-	vbox.add_child(_make_step_row("1", "Checkmate in N", "Trap the Black King before\nMoves Left reaches 0."))
-	vbox.add_child(_make_step_row("2", "Tap to Move", "Tap a piece to see legal moves,\nthen tap a destination dot."))
-	vbox.add_child(_make_step_row("3", "Hint & Undo", "Tap Hint once for the piece, twice\nfor the move. Undo anytime."))
+	_steps_box = VBoxContainer.new()
+	_steps_box.add_theme_constant_override("separation", 22)
+	vbox.add_child(_steps_box)
+
+	set_rules("How to Play", [
+		["1", "Checkmate in N", "Trap the Black King before\nMoves Left reaches 0."],
+		["2", "Tap to Move", "Tap a piece to see legal moves,\nthen tap a destination dot."],
+		["3", "Hint & Undo", "Tap Hint once for the piece, twice\nfor the move. Undo anytime."],
+	])
 
 	var ok_btn := Button.new()
 	ok_btn.text = "Got it"
@@ -87,6 +95,18 @@ func _ready() -> void:
 		if visible:
 			_layout_centered()
 	)
+
+
+func set_rules(title_txt: String, steps: Array) -> void:
+	if _title_lbl != null:
+		_title_lbl.text = title_txt
+	if _steps_box == null:
+		return
+	for c in _steps_box.get_children():
+		c.queue_free()
+	for s in steps:
+		if s is Array and s.size() >= 3:
+			_steps_box.add_child(_make_step_row(str(s[0]), str(s[1]), str(s[2])))
 
 
 func _make_step_row(num_txt: String, heading: String, body: String) -> Control:

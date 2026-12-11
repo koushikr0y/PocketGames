@@ -9,7 +9,7 @@ signal finished
 const TEX_INTENT := "res://assets/brand/intentdev_intent.png"
 const TEX_DEV := "res://assets/brand/intentdev_dev.png"
 
-@export var next_scene_path: String = "res://scenes/Main.tscn"
+@export var next_scene_path: String = "res://scenes/Hub.tscn"
 
 var _holder: Control
 var _intent_node: Control
@@ -174,7 +174,11 @@ func _fade_to_game() -> void:
 func _open_next_scene() -> void:
 	finished.emit()
 	if next_scene_path != "" and ResourceLoader.exists(next_scene_path):
-		get_tree().change_scene_to_file(next_scene_path)
+		var st := get_node_or_null("/root/SceneTransition")
+		if st != null:
+			st.change_scene(next_scene_path, st.Style.HEX_IRIS, Color.BLACK, 0.0, 0.42)
+		else:
+			get_tree().change_scene_to_file(next_scene_path)
 	else:
 		queue_free()
 

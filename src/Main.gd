@@ -107,15 +107,15 @@ void fragment() {
 
 	var title_box := VBoxContainer.new()
 	title_box.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	title_box.offset_left = 236
-	title_box.offset_right = -236
+	title_box.offset_left = 296
+	title_box.offset_right = -296
 	title_box.add_theme_constant_override("separation", 4)
 	top_bar.add_child(title_box)
 
 	_level_lbl = Label.new()
 	_level_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_level_lbl.text = "Level 1"
-	_level_lbl.add_theme_font_size_override("font_size", 34)
+	_level_lbl.add_theme_font_size_override("font_size", 32)
 	_level_lbl.add_theme_color_override("font_color", Color(1, 1, 1, 0.84))
 	_level_lbl.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.25))
 	_level_lbl.add_theme_constant_override("shadow_offset_y", 2)
@@ -124,7 +124,7 @@ void fragment() {
 	_mate_lbl = Label.new()
 	_mate_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_mate_lbl.text = "Mate in 1"
-	_mate_lbl.add_theme_font_size_override("font_size", 74)
+	_mate_lbl.add_theme_font_size_override("font_size", 66)
 	_mate_lbl.add_theme_color_override("font_color", Color.WHITE)
 	_mate_lbl.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.30))
 	_mate_lbl.add_theme_constant_override("shadow_offset_y", 5)
@@ -157,29 +157,39 @@ void fragment() {
 	var left_tools := HBoxContainer.new()
 	left_tools.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	left_tools.offset_top = 8
-	left_tools.add_theme_constant_override("separation", 12)
+	left_tools.add_theme_constant_override("separation", 10)
 	top_bar.add_child(left_tools)
 
-	_help_btn = CircleIconButton.new()
-	_help_btn.icon_kind = CircleIconButton.IconKind.HELP
-	_help_btn.circle_mode = false
-	_help_btn.pressed.connect(_on_help_pressed)
-	left_tools.add_child(_help_btn)
+	var menu_btn := CircleIconButton.new()
+	menu_btn.custom_minimum_size = Vector2(92, 92)
+	menu_btn.icon_kind = CircleIconButton.IconKind.GRID
+	menu_btn.circle_mode = false
+	menu_btn.pressed.connect(_on_menu_pressed)
+	left_tools.add_child(menu_btn)
 
 	var right_tools := HBoxContainer.new()
 	right_tools.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	right_tools.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	right_tools.offset_top = 8
-	right_tools.add_theme_constant_override("separation", 12)
+	right_tools.add_theme_constant_override("separation", 10)
 	top_bar.add_child(right_tools)
 
+	_help_btn = CircleIconButton.new()
+	_help_btn.custom_minimum_size = Vector2(92, 92)
+	_help_btn.icon_kind = CircleIconButton.IconKind.HELP
+	_help_btn.circle_mode = false
+	_help_btn.pressed.connect(_on_help_pressed)
+	right_tools.add_child(_help_btn)
+
 	var restart_btn := CircleIconButton.new()
+	restart_btn.custom_minimum_size = Vector2(92, 92)
 	restart_btn.icon_kind = CircleIconButton.IconKind.RESTART
 	restart_btn.circle_mode = false
 	restart_btn.pressed.connect(_restart_level)
 	right_tools.add_child(restart_btn)
 
 	_sound_btn = CircleIconButton.new()
+	_sound_btn.custom_minimum_size = Vector2(92, 92)
 	_sound_btn.icon_kind = CircleIconButton.IconKind.SOUND_ON if SaveManager.sound_enabled else CircleIconButton.IconKind.SOUND_OFF
 	_sound_btn.circle_mode = false
 	_sound_btn.pressed.connect(_toggle_sound)
@@ -254,16 +264,6 @@ void fragment() {
 
 	_help_popup = HowToPlayPopup.new()
 	add_child(_help_popup)
-
-	# Smooth fade-in from #000000 when transitioning from Splash.tscn
-	var entry_veil := ColorRect.new()
-	entry_veil.color = Color(0.0, 0.0, 0.0, 1.0)
-	entry_veil.set_anchors_preset(Control.PRESET_FULL_RECT)
-	entry_veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(entry_veil)
-	var veil_tw := create_tween()
-	veil_tw.tween_property(entry_veil, "modulate:a", 0.0, 0.25).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	veil_tw.tween_callback(entry_veil.queue_free)
 
 
 func _apply_safe_area_margins() -> void:
@@ -657,6 +657,15 @@ func _on_next_level_requested() -> void:
 	var next_lv: int = _active_level + 1
 	SaveManager.set_current_level(next_lv)
 	_load_level(next_lv)
+
+
+func _on_menu_pressed() -> void:
+	if SceneTransition.is_transitioning():
+		return
+	_sfx.play_ui_tap()
+	_haptic(10)
+	_board_view.input_enabled = false
+	SceneTransition.change_scene("res://scenes/Hub.tscn", SceneTransition.Style.CHESS_GRID, Color("111822"), 0.26, 0.34)
 
 
 func _on_help_pressed() -> void:

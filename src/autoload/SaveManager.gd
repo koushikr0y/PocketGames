@@ -12,6 +12,8 @@ var current_level: int = 1
 var completed_levels: Dictionary = {} # { "1": true, ... }
 var show_legal_dots: bool = true
 var sound_enabled: bool = true
+var last_menu_theme_idx: int = -1
+var _session_menu_theme_idx: int = -1
 
 
 func _ready() -> void:
@@ -38,6 +40,7 @@ func load_progress() -> void:
 	current_level = clampi(int(data.get("current_level", 1)), 1, highest_unlocked_level)
 	show_legal_dots = bool(data.get("show_legal_dots", true))
 	sound_enabled = bool(data.get("sound_enabled", true))
+	last_menu_theme_idx = int(data.get("last_menu_theme_idx", -1))
 
 	completed_levels.clear()
 	var comp_arr: Variant = data.get("completed_levels", [])
@@ -59,6 +62,7 @@ func save_progress() -> void:
 		"completed_levels": comp_list,
 		"show_legal_dots": show_legal_dots,
 		"sound_enabled": sound_enabled,
+		"last_menu_theme_idx": last_menu_theme_idx,
 	}
 
 	var file := FileAccess.open(SAVE_TMP_PATH, FileAccess.WRITE)
@@ -98,3 +102,25 @@ func is_level_completed(level_num: int) -> bool:
 
 func is_level_unlocked(level_num: int) -> bool:
 	return level_num >= 1 and level_num <= highest_unlocked_level
+
+
+const MENU_THEME_INDICES: Array[int] = [0, 1, 2, 3, 5, 6]
+
+
+func get_session_menu_theme_index() -> int:
+	var pool: Array[int] = MENU_THEME_INDICES
+	if pool.is_empty():
+		return 0
+	if _session_menu_theme_idx == -1 or not pool.has(_session_menu_theme_idx):
+		var candidates: Array[int] = []
+		for idx in pool:
+			if idx != last_menu_theme_idx:
+				candidates.append(idx)
+		if candidates.is_empty():
+			candidates = pool
+		var rng := RandomNumberGenerator.new()
+		rng.randomize()
+		_session_menu_theme_idx = candidates[rng.randi_range(0, candidates.size() - 1)]
+		last_menu_theme_idx = _session_menu_theme_idx
+		save_progress()
+	return _session_menu_theme_idx

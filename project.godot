@@ -26,6 +26,7 @@ config/icon="res://assets/android_icon_192.png"
 
 SaveManager="*res://src/autoload/SaveManager.gd"
 LevelManager="*res://src/autoload/LevelManager.gd"
+SceneTransition="*res://src/autoload/SceneTransition.gd"
 
 [display]
 

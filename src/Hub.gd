@@ -1,0 +1,934 @@
+extends Control
+
+## Pocket King Main Menu (Hub): aligned 1:1 with main_menu_v4_draft.html.
+## Features per-launch tabletop palette rotation, top-left Plush King mascot coin,
+## warm 3D ivory/maple Royal Mate hero card with rounded mini-board & Play CTA,
+## and 2x2 frosted glass More Games Soon cards.
+
+const MASCOT_TEX := "res://assets/android_icon_fg_432.png"
+const FONT_BLACK_PATH := "res://assets/fonts/Outfit-Black.ttf"
+const FONT_BOLD_PATH := "res://assets/fonts/Outfit-Bold.ttf"
+const FONT_MED_PATH := "res://assets/fonts/Outfit-Medium.ttf"
+
+var _font_black: Font
+var _font_bold: Font
+var _font_medium: Font
+
+var _root_margin: MarginContainer
+var _sfx: SoundFX
+var _sound_btn: CircleIconButton
+var _help_popup: HowToPlayPopup
+
+var _top_bar: Control
+var _mascot_btn: Button
+var _title_box: Control
+var _hero_wrap: Control
+var _play_holder: Control
+var _play_btn: Button
+var _more_wrap: Control
+var _footer_pill: Control
+
+var _float_queen: TextureRect
+var _float_king: TextureRect
+var _float_queen_base_y: float = 0.0
+var _float_king_base_y: float = 0.0
+var _float_time: float = 0.0
+
+var _toast_panel: PanelContainer
+var _toast_lbl: Label
+var _hero_pulse_tween: Tween
+var _toast_tween: Tween
+var _transitioning: bool = false
+
+
+class PlayTriangleIcon extends Control:
+	func _init() -> void:
+		custom_minimum_size = Vector2(26, 28)
+		size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _draw() -> void:
+		var w := size.x
+		var h := size.y
+		var pts := PackedVector2Array([
+			Vector2(w * 0.16, h * 0.10),
+			Vector2(w * 0.92, h * 0.50),
+			Vector2(w * 0.16, h * 0.90),
+		])
+		draw_colored_polygon(pts, Color.WHITE)
+
+
+func _ready() -> void:
+	_init_fonts()
+	_build_ui()
+	resized.connect(_apply_safe_area_margins)
+	call_deferred("_apply_safe_area_margins")
+	call_deferred("_play_entrance_animation")
+
+	var lm := get_node_or_null("/root/LevelManager")
+	if lm != null and lm.has_method("prefetch_from"):
+		lm.call("prefetch_from", SaveManager.current_level)
+
+
+func _init_fonts() -> void:
+	if ResourceLoader.exists(FONT_BLACK_PATH):
+		_font_black = load(FONT_BLACK_PATH)
+	if ResourceLoader.exists(FONT_BOLD_PATH):
+		_font_bold = load(FONT_BOLD_PATH)
+	if ResourceLoader.exists(FONT_MED_PATH):
+		_font_medium = load(FONT_MED_PATH)
+
+
+func _apply_font(ctrl: Control, f: Font) -> void:
+	if ctrl != null and f != null:
+		ctrl.add_theme_font_override("font", f)
+
+
+func _process(delta: float) -> void:
+	_float_time += delta
+	if _float_queen != null:
+		_float_queen.position.y = _float_queen_base_y + sin(_float_time * 1.9) * 7.0
+	if _float_king != null:
+		_float_king.position.y = _float_king_base_y + sin(_float_time * 1.65 + 1.8) * 6.5
+
+
+func _build_ui() -> void:
+	_sfx = SoundFX.new()
+	add_child(_sfx)
+	_sfx.set_sound_enabled(SaveManager.sound_enabled)
+
+	# --- 1. VIBRANT TABLETOP GRADIENT BACKDROP (Rotates every fresh app open) ---
+	var theme_idx: int = SaveManager.get_session_menu_theme_index()
+	var base_col: Color = ChessConstants.THEME_COLORS[theme_idx]
+
+	var bg := ColorRect.new()
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	var bg_shader := Shader.new()
+	bg_shader.code = """
+shader_type canvas_item;
+uniform vec4 base_color : source_color = vec4(0.224, 0.420, 0.549, 1.0);
+void fragment() {
+	float d = length((UV - vec2(0.5, 0.30)) * vec2(1.0, 0.85));
+	float glow = exp(-d * d * 4.2) * 0.14;
+	float edge_shade = smoothstep(0.36, 1.05, d) * 0.22;
+	vec3 col = base_color.rgb * (1.0 - edge_shade) + vec3(glow);
+	COLOR = vec4(clamp(col, 0.0, 1.0), 1.0);
+}
+"""
+	var bg_mat := ShaderMaterial.new()
+	bg_mat.shader = bg_shader
+	bg_mat.set_shader_parameter("base_color", base_col)
+	bg.material = bg_mat
+	add_child(bg)
+
+	# --- 2. SAFE-AREA MAIN LAYOUT ---
+	_root_margin = MarginContainer.new()
+	_root_margin.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_root_margin.add_theme_constant_override("margin_left", 48)
+	_root_margin.add_theme_constant_override("margin_right", 48)
+	_root_margin.add_theme_constant_override("margin_top", 72)
+	_root_margin.add_theme_constant_override("margin_bottom", 48)
+	add_child(_root_margin)
+
+	var main_vbox := VBoxContainer.new()
+	main_vbox.add_theme_constant_override("separation", 26)
+	_root_margin.add_child(main_vbox)
+
+	# --- TOP BAR (White Plush Mascot Coin top-left, '?' & Sound top-right) ---
+	_top_bar = _build_top_bar(base_col)
+	main_vbox.add_child(_top_bar)
+
+	# Balanced upper spacer matching HTML draft's compact top rhythm
+	var top_sp := Control.new()
+	top_sp.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	top_sp.size_flags_stretch_ratio = 0.16
+	top_sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	main_vbox.add_child(top_sp)
+
+	# --- CENTERED APPLICATION BRAND HEADER ---
+	_title_box = _build_brand_header()
+	main_vbox.add_child(_title_box)
+
+	# --- FEATURED HERO CARD: ROYAL MATE ---
+	_hero_wrap = _build_hero_card()
+	main_vbox.add_child(_hero_wrap)
+
+	# --- MORE GAMES SOON (2x2 Frosted Grid) ---
+	_more_wrap = _build_more_games_section()
+	main_vbox.add_child(_more_wrap)
+
+	# Lower balance spacer
+	var bot_sp := Control.new()
+	bot_sp.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	bot_sp.size_flags_stretch_ratio = 0.45
+	bot_sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	main_vbox.add_child(bot_sp)
+
+	# --- BOTTOM STATUS PILL ---
+	_footer_pill = _build_footer_pill()
+	main_vbox.add_child(_footer_pill)
+
+	# --- TOAST & HELP MODAL ---
+	_build_toast()
+
+	_help_popup = HowToPlayPopup.new()
+	_help_popup.set_rules("Pocket King", [
+		["1", "Royal Mate", "Solve tactical Mate-in-N puzzles\nacross endless levels."],
+		["2", "Auto-Save", "Your level progress is saved\nautomatically after every win."],
+		["3", "More Games Soon", "Chess Merge, Crown Queens,\nand more modes are coming soon."],
+	])
+	add_child(_help_popup)
+
+
+func _build_top_bar(theme_col: Color) -> Control:
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+
+	# Top-left Plush King Mascot White Coin (flat MUST be false so StyleBoxFlat renders!)
+	_mascot_btn = Button.new()
+	_mascot_btn.flat = false
+	_mascot_btn.focus_mode = Control.FOCUS_NONE
+	_mascot_btn.custom_minimum_size = Vector2(104, 104)
+
+	var coin_sb := StyleBoxFlat.new()
+	coin_sb.bg_color = Color(0.99, 0.99, 0.99, 1.0)
+	coin_sb.set_corner_radius_all(52)
+	coin_sb.shadow_color = Color(0.0, 0.0, 0.0, 0.22)
+	coin_sb.shadow_size = 2
+	coin_sb.shadow_offset = Vector2(0, 8)
+	_mascot_btn.add_theme_stylebox_override("normal", coin_sb)
+
+	var coin_h := coin_sb.duplicate()
+	coin_h.bg_color = Color(0.94, 0.96, 0.99, 1.0)
+	_mascot_btn.add_theme_stylebox_override("hover", coin_h)
+	_mascot_btn.add_theme_stylebox_override("pressed", coin_h)
+
+	var tint_ring := Panel.new()
+	tint_ring.set_anchors_preset(Control.PRESET_FULL_RECT)
+	tint_ring.offset_left = 10
+	tint_ring.offset_top = 10
+	tint_ring.offset_right = -10
+	tint_ring.offset_bottom = -10
+	tint_ring.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var tsb := StyleBoxFlat.new()
+	# Opaque light pastel tint (alpha=1.0 so CLIP_CHILDREN_AND_DRAW keeps mascot vivid!)
+	tsb.bg_color = Color.WHITE.lerp(theme_col, 0.14)
+	tsb.set_corner_radius_all(44)
+	tint_ring.add_theme_stylebox_override("panel", tsb)
+	_mascot_btn.add_child(tint_ring)
+
+	var mascot_tr := TextureRect.new()
+	mascot_tr.set_anchors_preset(Control.PRESET_FULL_RECT)
+	mascot_tr.offset_left = -10
+	mascot_tr.offset_top = -12
+	mascot_tr.offset_right = 10
+	mascot_tr.offset_bottom = 8
+	mascot_tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	mascot_tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	mascot_tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if ResourceLoader.exists(MASCOT_TEX):
+		mascot_tr.texture = load(MASCOT_TEX)
+	tint_ring.clip_children = CanvasItem.CLIP_CHILDREN_AND_DRAW
+	tint_ring.add_child(mascot_tr)
+
+	_mascot_btn.resized.connect(func(): _mascot_btn.pivot_offset = _mascot_btn.size * 0.5)
+	_mascot_btn.pressed.connect(_on_mascot_tapped)
+	row.add_child(_mascot_btn)
+
+	var sp := Control.new()
+	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(sp)
+
+	# Top-right white circular '?' and Sound buttons
+	var right_pills := HBoxContainer.new()
+	right_pills.add_theme_constant_override("separation", 18)
+	row.add_child(right_pills)
+
+	var help_btn := CircleIconButton.new()
+	help_btn.custom_minimum_size = Vector2(96, 96)
+	help_btn.icon_kind = CircleIconButton.IconKind.HELP
+	help_btn.circle_mode = true
+	help_btn.pressed.connect(_on_help_pressed)
+	right_pills.add_child(help_btn)
+
+	_sound_btn = CircleIconButton.new()
+	_sound_btn.custom_minimum_size = Vector2(96, 96)
+	_sound_btn.icon_kind = CircleIconButton.IconKind.SOUND_ON if SaveManager.sound_enabled else CircleIconButton.IconKind.SOUND_OFF
+	_sound_btn.circle_mode = true
+	_sound_btn.pressed.connect(_toggle_sound)
+	right_pills.add_child(_sound_btn)
+
+	return row
+
+
+func _build_brand_header() -> Control:
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 4)
+
+	var title := Label.new()
+	title.text = "Pocket King"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 70)
+	title.add_theme_color_override("font_color", Color.WHITE)
+	title.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.25))
+	title.add_theme_constant_override("shadow_offset_y", 6)
+	_apply_font(title, _font_black)
+	box.add_child(title)
+
+	var sub := Label.new()
+	sub.text = "Mini Tabletop Game Collection"
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sub.add_theme_font_size_override("font_size", 26)
+	sub.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0, 0.80))
+	_apply_font(sub, _font_medium)
+	box.add_child(sub)
+
+	return box
+
+
+func _build_hero_card() -> Control:
+	# 3D Maple Lip Container automatically sizes cleanly around the cream card
+	var wrapper := PanelContainer.new()
+	var lip_sb := StyleBoxFlat.new()
+	lip_sb.bg_color = Color("b89861")
+	lip_sb.set_corner_radius_all(44)
+	lip_sb.content_margin_bottom = 18
+	lip_sb.shadow_color = Color(0.0, 0.0, 0.0, 0.34)
+	lip_sb.shadow_size = 24
+	lip_sb.shadow_offset = Vector2(0, 14)
+	wrapper.add_theme_stylebox_override("panel", lip_sb)
+
+	var card := PanelContainer.new()
+	card.clip_children = CanvasItem.CLIP_CHILDREN_AND_DRAW
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color("faf1dc")
+	sb.set_corner_radius_all(42)
+	sb.content_margin_left = 34
+	sb.content_margin_right = 34
+	sb.content_margin_top = 30
+	sb.content_margin_bottom = 32
+	card.add_theme_stylebox_override("panel", sb)
+	wrapper.add_child(card)
+
+	# Warm ivory vertical gradient (#faf1dc -> #f1e1bc) clipped cleanly inside card
+	var grad_tex := GradientTexture2D.new()
+	grad_tex.fill_from = Vector2(0.5, 0.0)
+	grad_tex.fill_to = Vector2(0.5, 1.0)
+	var grad := Gradient.new()
+	grad.set_color(0, Color("faf1dc"))
+	grad.set_color(1, Color("f0dfba"))
+	grad_tex.gradient = grad
+
+	var grad_rect := TextureRect.new()
+	grad_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	grad_rect.texture = grad_tex
+	grad_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	grad_rect.stretch_mode = TextureRect.STRETCH_SCALE
+	grad_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card.add_child(grad_rect)
+
+	# Diagonal glossy sheen shader
+	var sheen := ColorRect.new()
+	sheen.set_anchors_preset(Control.PRESET_FULL_RECT)
+	sheen.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sheen_sh := Shader.new()
+	sheen_sh.code = """
+shader_type canvas_item;
+void fragment() {
+	float cycle = mod(TIME * 0.44, 3.8);
+	float band = (UV.x * 0.72 + UV.y * 0.28) - (cycle - 0.5);
+	float glint = exp(-band * band * 95.0) * step(cycle, 1.8);
+	COLOR = vec4(1.0, 1.0, 1.0, glint * 0.28);
+}
+"""
+	var sheen_mat := ShaderMaterial.new()
+	sheen_mat.shader = sheen_sh
+	sheen.material = sheen_mat
+	card.add_child(sheen)
+
+	var outer := VBoxContainer.new()
+	outer.add_theme_constant_override("separation", 26)
+	card.add_child(outer)
+
+	var top_info := HBoxContainer.new()
+	top_info.add_theme_constant_override("separation", 20)
+	top_info.alignment = BoxContainer.ALIGNMENT_CENTER
+	outer.add_child(top_info)
+
+	# Left Title & Level Pill
+	var text_col := VBoxContainer.new()
+	text_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	text_col.add_theme_constant_override("separation", 6)
+	top_info.add_child(text_col)
+
+	var spec := PuzzleGenerator.get_level_spec(SaveManager.current_level)
+	var badge_wrap := HBoxContainer.new()
+	text_col.add_child(badge_wrap)
+
+	var lv_pill := PanelContainer.new()
+	var lsb := StyleBoxFlat.new()
+	lsb.bg_color = Color(0.545, 0.431, 0.247, 0.16)
+	lsb.set_corner_radius_all(18)
+	lsb.content_margin_left = 18
+	lsb.content_margin_right = 18
+	lsb.content_margin_top = 6
+	lsb.content_margin_bottom = 6
+	lv_pill.add_theme_stylebox_override("panel", lsb)
+	badge_wrap.add_child(lv_pill)
+
+	var lv_lbl := Label.new()
+	lv_lbl.text = "LEVEL %d  •  MATE IN %d" % [SaveManager.current_level, int(spec.mate_in)]
+	lv_lbl.add_theme_font_size_override("font_size", 22)
+	lv_lbl.add_theme_color_override("font_color", Color("6e5226"))
+	_apply_font(lv_lbl, _font_bold)
+	lv_pill.add_child(lv_lbl)
+
+	var game_lbl := Label.new()
+	game_lbl.text = "Royal Mate"
+	game_lbl.add_theme_font_size_override("font_size", 56)
+	game_lbl.add_theme_color_override("font_color", Color("232933"))
+	_apply_font(game_lbl, _font_black)
+	text_col.add_child(game_lbl)
+
+	var sub_lbl := Label.new()
+	sub_lbl.text = "Checkmate in exact moves"
+	sub_lbl.add_theme_font_size_override("font_size", 25)
+	sub_lbl.add_theme_color_override("font_color", Color("5f523a"))
+	_apply_font(sub_lbl, _font_medium)
+	text_col.add_child(sub_lbl)
+
+	# Right 3D Mini Checkerboard Vignette with shader-clipped 2x2 squares + overlapping pieces
+	var board_holder := Control.new()
+	board_holder.custom_minimum_size = Vector2(214, 198)
+	board_holder.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	board_holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top_info.add_child(board_holder)
+
+	var board_lip := PanelContainer.new()
+	board_lip.set_anchors_preset(Control.PRESET_FULL_RECT)
+	board_lip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var bl_sb := StyleBoxFlat.new()
+	bl_sb.bg_color = Color("8b6e3f")
+	bl_sb.set_corner_radius_all(30)
+	bl_sb.content_margin_bottom = 10
+	board_lip.add_theme_stylebox_override("panel", bl_sb)
+	board_holder.add_child(board_lip)
+
+	var board_bezel := PanelContainer.new()
+	board_bezel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var bz_sb := StyleBoxFlat.new()
+	bz_sb.bg_color = Color("b59b67")
+	bz_sb.border_color = Color(1.0, 1.0, 1.0, 0.36)
+	bz_sb.border_width_top = 2
+	bz_sb.set_corner_radius_all(28)
+	bz_sb.set_content_margin_all(12)
+	board_bezel.add_theme_stylebox_override("panel", bz_sb)
+	board_lip.add_child(board_bezel)
+
+	# Crisp shader-rendered 2x2 checkerboard with rounded corners
+	var checker_rect := ColorRect.new()
+	checker_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var chk_sh := Shader.new()
+	chk_sh.code = """
+shader_type canvas_item;
+uniform vec4 light_col : source_color = vec4(0.957, 0.894, 0.737, 1.0);
+uniform vec4 dark_col : source_color = vec4(0.800, 0.663, 0.424, 1.0);
+void fragment() {
+	vec2 cell = floor(UV * 2.0);
+	float is_dark = mod(cell.x + cell.y, 2.0);
+	vec3 col = mix(light_col.rgb, dark_col.rgb, is_dark);
+	vec2 p = abs(UV - vec2(0.5)) - vec2(0.5 - 0.14);
+	float d = length(max(p, 0.0)) + min(max(p.x, p.y), 0.0) - 0.14;
+	float alpha = 1.0 - smoothstep(-0.012, 0.008, d);
+	COLOR = vec4(col, alpha);
+}
+"""
+	var chk_mat := ShaderMaterial.new()
+	chk_mat.shader = chk_sh
+	checker_rect.material = chk_mat
+	board_bezel.add_child(checker_rect)
+
+	# Floating chess pieces layered ABOVE the clipped board
+	_float_king = TextureRect.new()
+	_float_king.size = Vector2(96, 108)
+	_float_king.position = Vector2(102, -20)
+	_float_king_base_y = _float_king.position.y
+	_float_king.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_float_king.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_float_king.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var bk_path := ChessConstants.piece_texture_path(ChessConstants.B_KING)
+	if ResourceLoader.exists(bk_path):
+		_float_king.texture = load(bk_path)
+	board_holder.add_child(_float_king)
+
+	_float_queen = TextureRect.new()
+	_float_queen.size = Vector2(96, 108)
+	_float_queen.position = Vector2(16, 62)
+	_float_queen_base_y = _float_queen.position.y
+	_float_queen.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_float_queen.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_float_queen.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var wq_path := ChessConstants.piece_texture_path(ChessConstants.W_QUEEN)
+	if ResourceLoader.exists(wq_path):
+		_float_queen.texture = load(wq_path)
+	board_holder.add_child(_float_queen)
+
+	# Full-Width Chunky Dark Play CTA Button with unified 3D shadow lip
+	_play_holder = Control.new()
+	_play_holder.custom_minimum_size = Vector2(0, 114)
+	_play_holder.resized.connect(func(): _play_holder.pivot_offset = _play_holder.size * 0.5)
+
+	var play_lip := Panel.new()
+	play_lip.set_anchors_preset(Control.PRESET_FULL_RECT)
+	play_lip.offset_top = 10
+	play_lip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var pl_sb := StyleBoxFlat.new()
+	pl_sb.bg_color = Color("11151b")
+	pl_sb.set_corner_radius_all(30)
+	play_lip.add_theme_stylebox_override("panel", pl_sb)
+	_play_holder.add_child(play_lip)
+
+	_play_btn = Button.new()
+	_play_btn.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_play_btn.offset_bottom = -10
+	_play_btn.focus_mode = Control.FOCUS_NONE
+	_play_btn.text = ""
+
+	var p_norm := StyleBoxFlat.new()
+	p_norm.bg_color = Color("242b35")
+	p_norm.set_corner_radius_all(30)
+	_play_btn.add_theme_stylebox_override("normal", p_norm)
+
+	var p_hover := p_norm.duplicate()
+	p_hover.bg_color = Color("2e3744")
+	_play_btn.add_theme_stylebox_override("hover", p_hover)
+
+	var p_press := p_norm.duplicate()
+	p_press.bg_color = Color("1b2129")
+	_play_btn.add_theme_stylebox_override("pressed", p_press)
+
+	var play_content := CenterContainer.new()
+	play_content.set_anchors_preset(Control.PRESET_FULL_RECT)
+	play_content.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_play_btn.add_child(play_content)
+
+	var play_hbox := HBoxContainer.new()
+	play_hbox.add_theme_constant_override("separation", 18)
+	play_hbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	play_hbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	play_content.add_child(play_hbox)
+
+	play_hbox.add_child(PlayTriangleIcon.new())
+
+	var play_lbl := Label.new()
+	play_lbl.text = "PLAY LEVEL %d" % SaveManager.current_level
+	play_lbl.add_theme_font_size_override("font_size", 32)
+	play_lbl.add_theme_color_override("font_color", Color.WHITE)
+	_apply_font(play_lbl, _font_bold)
+	play_hbox.add_child(play_lbl)
+
+	_play_btn.resized.connect(func(): _play_btn.pivot_offset = _play_btn.size * 0.5)
+	_play_btn.button_down.connect(func():
+		if _hero_pulse_tween and _hero_pulse_tween.is_valid():
+			_hero_pulse_tween.kill()
+		_play_holder.pivot_offset = _play_holder.size * 0.5
+		var tw := create_tween()
+		tw.tween_property(_play_btn, "position:y", 6.0, 0.06)
+		tw.parallel().tween_property(_play_holder, "scale", Vector2(0.97, 0.97), 0.06)
+	)
+	_play_btn.button_up.connect(func():
+		var tw := create_tween()
+		tw.tween_property(_play_btn, "position:y", 0.0, 0.14).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		tw.parallel().tween_property(_play_holder, "scale", Vector2.ONE, 0.14).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	)
+	_play_btn.pressed.connect(_on_play_royal_mate)
+	_play_holder.add_child(_play_btn)
+	outer.add_child(_play_holder)
+
+	return wrapper
+
+
+func _build_more_games_section() -> Control:
+	var wrap := VBoxContainer.new()
+	wrap.add_theme_constant_override("separation", 18)
+
+	var hdr_row := HBoxContainer.new()
+	hdr_row.add_theme_constant_override("separation", 16)
+	hdr_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	wrap.add_child(hdr_row)
+
+	var hdr_lbl := Label.new()
+	hdr_lbl.text = "MORE GAMES SOON"
+	hdr_lbl.add_theme_font_size_override("font_size", 24)
+	hdr_lbl.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0, 0.85))
+	_apply_font(hdr_lbl, _font_bold)
+	hdr_row.add_child(hdr_lbl)
+
+	var hdr_line := ColorRect.new()
+	hdr_line.custom_minimum_size = Vector2(0, 3)
+	hdr_line.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hdr_line.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	hdr_line.color = Color(1.0, 1.0, 1.0, 0.16)
+	hdr_row.add_child(hdr_line)
+
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 24)
+	grid.add_theme_constant_override("v_separation", 24)
+	wrap.add_child(grid)
+
+	grid.add_child(_build_teaser_card(
+		"Chess Merge", "2048 Piece Climb", "NEXT", true,
+		Color("f4e4bc"), ChessConstants.W_KNIGHT,
+		"Chess Merge — Swipe & merge Pawn to King!"
+	))
+	grid.add_child(_build_teaser_card(
+		"Crown Queens", "Region Logic Grid", "SOON", false,
+		Color("cca96c"), ChessConstants.B_QUEEN,
+		"Crown Queens — 1-Tap Logic Grid!"
+	))
+	grid.add_child(_build_teaser_card(
+		"Royal Escape", "3D Block Slide", "SOON", false,
+		Color("dbeafe"), ChessConstants.W_ROOK,
+		"Royal Escape — Slide blocks to free the King!"
+	))
+	grid.add_child(_build_teaser_card(
+		"Knight's Tour", "Path Brain Puzzle", "SOON", false,
+		Color("dcfce7"), ChessConstants.B_KNIGHT,
+		"Knight's Tour — Visit every square once!"
+	))
+
+	return wrap
+
+
+func _build_teaser_card(
+	title_txt: String,
+	sub_txt: String,
+	badge_txt: String,
+	is_next: bool,
+	tile_bg: Color,
+	piece_code: int,
+	toast_msg: String
+) -> Control:
+	var btn := Button.new()
+	btn.focus_mode = Control.FOCUS_NONE
+	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn.custom_minimum_size = Vector2(0, 238)
+
+	var empty_sb := StyleBoxEmpty.new()
+	btn.add_theme_stylebox_override("normal", empty_sb)
+	btn.add_theme_stylebox_override("hover", empty_sb)
+	btn.add_theme_stylebox_override("pressed", empty_sb)
+
+	# Shader-rendered frosted card face + crisp 10px 3D bottom drop shadow (no interior darkening)
+	var card_bg := ColorRect.new()
+	card_bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	card_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var card_sh := Shader.new()
+	card_sh.code = """
+shader_type canvas_item;
+uniform vec2 rect_size = vec2(460.0, 238.0);
+uniform float corner_r = 32.0;
+uniform float lip_px = 10.0;
+uniform float hover_amt = 0.0;
+
+float sdRoundBox(vec2 p, vec2 b, float r) {
+	vec2 q = abs(p) - b + vec2(r);
+	return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
+}
+
+void fragment() {
+	vec2 px = UV * rect_size;
+	vec2 face_size = vec2(rect_size.x, max(40.0, rect_size.y - lip_px));
+	vec2 face_center = face_size * 0.5;
+	float d_face = sdRoundBox(px - face_center, face_size * 0.5, corner_r);
+	float d_lip = sdRoundBox(px - (face_center + vec2(0.0, lip_px)), face_size * 0.5, corner_r);
+
+	float face_mask = 1.0 - smoothstep(-1.0, 0.8, d_face);
+	float lip_mask = (1.0 - smoothstep(-1.0, 0.8, d_lip)) * (1.0 - face_mask);
+
+	float top_rim = smoothstep(3.0, 0.0, abs(d_face)) * smoothstep(face_size.y * 0.55, 0.0, px.y);
+	vec4 face_col = vec4(1.0, 1.0, 1.0, 0.17 + hover_amt * 0.07 + top_rim * 0.16);
+	vec4 lip_col = vec4(0.0, 0.0, 0.0, 0.24);
+	COLOR = face_col * face_mask + lip_col * lip_mask;
+}
+"""
+	var card_mat := ShaderMaterial.new()
+	card_mat.shader = card_sh
+	card_bg.material = card_mat
+	btn.add_child(card_bg)
+
+	btn.resized.connect(func():
+		btn.pivot_offset = btn.size * 0.5
+		card_mat.set_shader_parameter("rect_size", btn.size)
+	)
+	btn.mouse_entered.connect(func(): card_mat.set_shader_parameter("hover_amt", 1.0))
+	btn.mouse_exited.connect(func(): card_mat.set_shader_parameter("hover_amt", 0.0))
+
+	var col := VBoxContainer.new()
+	col.set_anchors_preset(Control.PRESET_FULL_RECT)
+	col.offset_left = 26
+	col.offset_right = -26
+	col.offset_top = 24
+	col.offset_bottom = -32
+	col.add_theme_constant_override("separation", 12)
+	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	btn.add_child(col)
+
+	var top_bar := HBoxContainer.new()
+	top_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(top_bar)
+
+	var icon_box := PanelContainer.new()
+	icon_box.custom_minimum_size = Vector2(88, 88)
+	icon_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var isb := StyleBoxFlat.new()
+	isb.bg_color = tile_bg
+	isb.set_corner_radius_all(22)
+	isb.set_content_margin_all(2)
+	isb.shadow_color = Color(0.0, 0.0, 0.0, 0.14)
+	isb.shadow_size = 4
+	isb.shadow_offset = Vector2(0, 3)
+	icon_box.add_theme_stylebox_override("panel", isb)
+	top_bar.add_child(icon_box)
+
+	var icon_tr := TextureRect.new()
+	icon_tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon_tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon_tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var p_path := ChessConstants.piece_texture_path(piece_code)
+	if ResourceLoader.exists(p_path):
+		icon_tr.texture = load(p_path)
+	icon_box.add_child(icon_tr)
+
+	var sp := Control.new()
+	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top_bar.add_child(sp)
+
+	var pill := PanelContainer.new()
+	pill.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var psb := StyleBoxFlat.new()
+	psb.bg_color = Color(1.0, 1.0, 1.0, 0.96) if is_next else Color(0.0, 0.0, 0.0, 0.24)
+	psb.set_corner_radius_all(14)
+	psb.content_margin_left = 14
+	psb.content_margin_right = 14
+	psb.content_margin_top = 4
+	psb.content_margin_bottom = 4
+	pill.add_theme_stylebox_override("panel", psb)
+	top_bar.add_child(pill)
+
+	var blbl := Label.new()
+	blbl.text = badge_txt
+	blbl.add_theme_font_size_override("font_size", 20)
+	blbl.add_theme_color_override("font_color", Color("1f2937") if is_next else Color(1.0, 1.0, 1.0, 0.92))
+	_apply_font(blbl, _font_bold)
+	pill.add_child(blbl)
+
+	var text_sp := Control.new()
+	text_sp.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	text_sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(text_sp)
+
+	var titles := VBoxContainer.new()
+	titles.add_theme_constant_override("separation", 2)
+	titles.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(titles)
+
+	var t_lbl := Label.new()
+	t_lbl.text = title_txt
+	t_lbl.add_theme_font_size_override("font_size", 32)
+	t_lbl.add_theme_color_override("font_color", Color.WHITE)
+	_apply_font(t_lbl, _font_bold)
+	titles.add_child(t_lbl)
+
+	var s_lbl := Label.new()
+	s_lbl.text = sub_txt
+	s_lbl.add_theme_font_size_override("font_size", 22)
+	s_lbl.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0, 0.80))
+	_apply_font(s_lbl, _font_medium)
+	titles.add_child(s_lbl)
+
+	btn.pressed.connect(func(): _on_teaser_tapped(btn, toast_msg))
+	return btn
+
+
+func _build_footer_pill() -> Control:
+	var center := CenterContainer.new()
+	var pill := PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.0, 0.0, 0.0, 0.22)
+	sb.set_corner_radius_all(24)
+	sb.content_margin_left = 28
+	sb.content_margin_right = 28
+	sb.content_margin_top = 12
+	sb.content_margin_bottom = 12
+	pill.add_theme_stylebox_override("panel", sb)
+	center.add_child(pill)
+
+	var hbox := HBoxContainer.new()
+	hbox.add_theme_constant_override("separation", 12)
+	hbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	pill.add_child(hbox)
+
+	var dot := Panel.new()
+	dot.custom_minimum_size = Vector2(14, 14)
+	dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var dsb := StyleBoxFlat.new()
+	dsb.bg_color = Color("7dffb3")
+	dsb.set_corner_radius_all(7)
+	dot.add_theme_stylebox_override("panel", dsb)
+	hbox.add_child(dot)
+
+	var lbl := Label.new()
+	lbl.text = "Offline Ready  •  Endless Levels"
+	lbl.add_theme_font_size_override("font_size", 24)
+	lbl.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0, 0.88))
+	_apply_font(lbl, _font_medium)
+	hbox.add_child(lbl)
+
+	return center
+
+
+func _build_toast() -> void:
+	var holder := CenterContainer.new()
+	holder.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	holder.offset_top = -188
+	holder.offset_bottom = -84
+	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(holder)
+
+	_toast_panel = PanelContainer.new()
+	_toast_panel.visible = false
+	_toast_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var tsb := StyleBoxFlat.new()
+	tsb.bg_color = Color(0.10, 0.13, 0.18, 0.95)
+	tsb.border_color = Color(1.0, 1.0, 1.0, 0.20)
+	tsb.set_border_width_all(2)
+	tsb.set_corner_radius_all(26)
+	tsb.content_margin_left = 30
+	tsb.content_margin_right = 30
+	tsb.content_margin_top = 14
+	tsb.content_margin_bottom = 14
+	_toast_panel.add_theme_stylebox_override("panel", tsb)
+	holder.add_child(_toast_panel)
+
+	_toast_lbl = Label.new()
+	_toast_lbl.add_theme_font_size_override("font_size", 26)
+	_toast_lbl.add_theme_color_override("font_color", Color.WHITE)
+	_apply_font(_toast_lbl, _font_medium)
+	_toast_panel.add_child(_toast_lbl)
+
+
+func _play_entrance_animation() -> void:
+	var items: Array[Control] = [_top_bar, _title_box, _hero_wrap, _more_wrap, _footer_pill]
+	for idx in range(items.size()):
+		var ctrl: Control = items[idx]
+		if ctrl == null:
+			continue
+		ctrl.pivot_offset = ctrl.size * 0.5
+		ctrl.modulate.a = 0.0
+		ctrl.scale = Vector2(0.92, 0.92)
+		var delay: float = float(idx) * 0.06
+		var tw := create_tween().set_parallel(true)
+		tw.tween_property(ctrl, "modulate:a", 1.0, 0.22).set_delay(delay)
+		tw.tween_property(ctrl, "scale", Vector2.ONE, 0.34).set_delay(delay).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+	if _play_holder != null:
+		_play_holder.pivot_offset = _play_holder.size * 0.5
+		_hero_pulse_tween = create_tween().set_loops()
+		_hero_pulse_tween.tween_interval(1.1)
+		_hero_pulse_tween.tween_property(_play_holder, "scale", Vector2(1.028, 1.028), 0.72).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		_hero_pulse_tween.tween_property(_play_holder, "scale", Vector2.ONE, 0.72).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+
+func _apply_safe_area_margins() -> void:
+	if _root_margin == null:
+		return
+	var win_sz := Vector2(DisplayServer.window_get_size())
+	var safe := DisplayServer.get_display_safe_area()
+	var top_px: float = 0.0
+	var bottom_px: float = 0.0
+	if safe.size.x > 0 and safe.size.y > 0 and win_sz.y > 0.0 and size.y > 0.0:
+		var scale_y: float = size.y / win_sz.y
+		top_px = clampf(float(safe.position.y) * scale_y, 0.0, 220.0)
+		bottom_px = clampf((win_sz.y - float(safe.position.y + safe.size.y)) * scale_y, 0.0, 180.0)
+
+	_root_margin.add_theme_constant_override("margin_top", int(clampf(top_px + 22.0, 72.0, 196.0)))
+	_root_margin.add_theme_constant_override("margin_bottom", int(clampf(bottom_px + 32.0, 48.0, 176.0)))
+
+
+func _on_mascot_tapped() -> void:
+	_sfx.play_hint(1)
+	if SaveManager.sound_enabled:
+		Input.vibrate_handheld(12)
+	if _mascot_btn != null:
+		_mascot_btn.pivot_offset = _mascot_btn.size * 0.5
+		var tw := create_tween()
+		tw.tween_property(_mascot_btn, "rotation_degrees", -7.0, 0.05)
+		tw.parallel().tween_property(_mascot_btn, "scale", Vector2(0.92, 0.92), 0.05)
+		tw.tween_property(_mascot_btn, "rotation_degrees", 7.0, 0.07)
+		tw.parallel().tween_property(_mascot_btn, "scale", Vector2(1.08, 1.08), 0.07)
+		tw.tween_property(_mascot_btn, "rotation_degrees", 0.0, 0.14).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		tw.parallel().tween_property(_mascot_btn, "scale", Vector2.ONE, 0.14).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_show_toast("Pocket King Mascot — Ready to play!")
+
+
+func _on_teaser_tapped(btn: Button, msg: String) -> void:
+	_sfx.play_select()
+	if SaveManager.sound_enabled:
+		Input.vibrate_handheld(10)
+
+	btn.pivot_offset = btn.size * 0.5
+	var jtw := create_tween()
+	jtw.tween_property(btn, "rotation_degrees", -2.5, 0.05)
+	jtw.parallel().tween_property(btn, "scale", Vector2(0.95, 0.95), 0.05)
+	jtw.tween_property(btn, "rotation_degrees", 2.5, 0.06)
+	jtw.parallel().tween_property(btn, "scale", Vector2(1.03, 1.03), 0.06)
+	jtw.tween_property(btn, "rotation_degrees", 0.0, 0.11).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	jtw.parallel().tween_property(btn, "scale", Vector2.ONE, 0.11).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+	_show_toast(msg)
+
+
+func _show_toast(msg: String) -> void:
+	if _toast_tween and _toast_tween.is_valid():
+		_toast_tween.kill()
+	_toast_lbl.text = msg
+	_toast_panel.visible = true
+	_toast_panel.modulate.a = 0.0
+	_toast_tween = create_tween()
+	_toast_tween.tween_property(_toast_panel, "modulate:a", 1.0, 0.14)
+	_toast_tween.tween_interval(1.6)
+	_toast_tween.tween_property(_toast_panel, "modulate:a", 0.0, 0.24)
+	_toast_tween.tween_callback(func(): _toast_panel.visible = false)
+
+
+func _on_play_royal_mate() -> void:
+	if _transitioning or SceneTransition.is_transitioning():
+		return
+	_transitioning = true
+	_sfx.play_ui_tap()
+	if SaveManager.sound_enabled:
+		Input.vibrate_handheld(16)
+	SceneTransition.change_scene("res://scenes/Main.tscn", SceneTransition.Style.CHESS_GRID, Color("111822"), 0.28, 0.36)
+
+
+func _on_help_pressed() -> void:
+	_sfx.play_ui_tap()
+	if SaveManager.sound_enabled:
+		Input.vibrate_handheld(8)
+	if _help_popup != null:
+		_help_popup.show_modal()
+
+
+func _toggle_sound() -> void:
+	SaveManager.sound_enabled = not SaveManager.sound_enabled
+	SaveManager.save_progress()
+	_sfx.set_sound_enabled(SaveManager.sound_enabled)
+	if SaveManager.sound_enabled:
+		_sfx.play_ui_tap()
+	_sound_btn.icon_kind = CircleIconButton.IconKind.SOUND_ON if SaveManager.sound_enabled else CircleIconButton.IconKind.SOUND_OFF
+	_sound_btn.queue_redraw()
