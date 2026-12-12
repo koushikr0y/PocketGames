@@ -23,9 +23,9 @@ func _ready() -> void:
 	text = ""
 	if custom_minimum_size == Vector2.ZERO:
 		if circle_mode:
-			custom_minimum_size = Vector2(168, 168)
+			custom_minimum_size = Vector2(188, 188)
 		else:
-			custom_minimum_size = Vector2(112, 112)
+			custom_minimum_size = Vector2(106, 106)
 	pivot_offset = custom_minimum_size * 0.5
 	resized.connect(func(): pivot_offset = size * 0.5)
 	button_down.connect(_on_btn_down)

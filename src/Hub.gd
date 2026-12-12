@@ -17,7 +17,6 @@ var _font_medium: Font
 var _root_margin: MarginContainer
 var _sfx: SoundFX
 var _sound_btn: CircleIconButton
-var _help_popup: HowToPlayPopup
 
 var _top_bar: Control
 var _mascot_btn: Button
@@ -68,6 +67,8 @@ func _ready() -> void:
 	var lm := get_node_or_null("/root/LevelManager")
 	if lm != null and lm.has_method("prefetch_from"):
 		lm.call("prefetch_from", SaveManager.current_level)
+
+	SaveManager.call_deferred("check_play_store_updates_once")
 
 
 func _init_fonts() -> void:
@@ -124,24 +125,24 @@ void fragment() {
 	# --- 2. SAFE-AREA MAIN LAYOUT ---
 	_root_margin = MarginContainer.new()
 	_root_margin.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_root_margin.add_theme_constant_override("margin_left", 48)
-	_root_margin.add_theme_constant_override("margin_right", 48)
+	_root_margin.add_theme_constant_override("margin_left", 36)
+	_root_margin.add_theme_constant_override("margin_right", 36)
 	_root_margin.add_theme_constant_override("margin_top", 72)
 	_root_margin.add_theme_constant_override("margin_bottom", 48)
 	add_child(_root_margin)
 
 	var main_vbox := VBoxContainer.new()
-	main_vbox.add_theme_constant_override("separation", 26)
+	main_vbox.add_theme_constant_override("separation", 30)
 	_root_margin.add_child(main_vbox)
 
-	# --- TOP BAR (White Plush Mascot Coin top-left, '?' & Sound top-right) ---
+	# --- TOP BAR (White Plush Mascot Coin top-left, Sound top-right) ---
 	_top_bar = _build_top_bar(base_col)
 	main_vbox.add_child(_top_bar)
 
-	# Balanced upper spacer matching HTML draft's compact top rhythm
+	# Balanced upper spacer matching tall & standard phone screens
 	var top_sp := Control.new()
 	top_sp.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	top_sp.size_flags_stretch_ratio = 0.16
+	top_sp.size_flags_stretch_ratio = 0.24
 	top_sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	main_vbox.add_child(top_sp)
 
@@ -160,7 +161,7 @@ void fragment() {
 	# Lower balance spacer
 	var bot_sp := Control.new()
 	bot_sp.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	bot_sp.size_flags_stretch_ratio = 0.45
+	bot_sp.size_flags_stretch_ratio = 0.34
 	bot_sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	main_vbox.add_child(bot_sp)
 
@@ -168,16 +169,8 @@ void fragment() {
 	_footer_pill = _build_footer_pill()
 	main_vbox.add_child(_footer_pill)
 
-	# --- TOAST & HELP MODAL ---
+	# --- TOAST ---
 	_build_toast()
-
-	_help_popup = HowToPlayPopup.new()
-	_help_popup.set_rules("Pocket King", [
-		["1", "Royal Mate", "Solve tactical Mate-in-N puzzles\nacross endless levels."],
-		["2", "Auto-Save", "Your level progress is saved\nautomatically after every win."],
-		["3", "More Games Soon", "Chess Merge, Crown Queens,\nand more modes are coming soon."],
-	])
-	add_child(_help_popup)
 
 
 func _build_top_bar(theme_col: Color) -> Control:
@@ -188,11 +181,11 @@ func _build_top_bar(theme_col: Color) -> Control:
 	_mascot_btn = Button.new()
 	_mascot_btn.flat = false
 	_mascot_btn.focus_mode = Control.FOCUS_NONE
-	_mascot_btn.custom_minimum_size = Vector2(104, 104)
+	_mascot_btn.custom_minimum_size = Vector2(124, 124)
 
 	var coin_sb := StyleBoxFlat.new()
 	coin_sb.bg_color = Color(0.99, 0.99, 0.99, 1.0)
-	coin_sb.set_corner_radius_all(52)
+	coin_sb.set_corner_radius_all(62)
 	coin_sb.shadow_color = Color(0.0, 0.0, 0.0, 0.22)
 	coin_sb.shadow_size = 2
 	coin_sb.shadow_offset = Vector2(0, 8)
@@ -205,15 +198,15 @@ func _build_top_bar(theme_col: Color) -> Control:
 
 	var tint_ring := Panel.new()
 	tint_ring.set_anchors_preset(Control.PRESET_FULL_RECT)
-	tint_ring.offset_left = 10
-	tint_ring.offset_top = 10
-	tint_ring.offset_right = -10
-	tint_ring.offset_bottom = -10
+	tint_ring.offset_left = 11
+	tint_ring.offset_top = 11
+	tint_ring.offset_right = -11
+	tint_ring.offset_bottom = -11
 	tint_ring.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var tsb := StyleBoxFlat.new()
 	# Opaque light pastel tint (alpha=1.0 so CLIP_CHILDREN_AND_DRAW keeps mascot vivid!)
 	tsb.bg_color = Color.WHITE.lerp(theme_col, 0.14)
-	tsb.set_corner_radius_all(44)
+	tsb.set_corner_radius_all(52)
 	tint_ring.add_theme_stylebox_override("panel", tsb)
 	_mascot_btn.add_child(tint_ring)
 
@@ -240,20 +233,13 @@ func _build_top_bar(theme_col: Color) -> Control:
 	sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(sp)
 
-	# Top-right white circular '?' and Sound buttons
+	# Top-right white circular Sound button
 	var right_pills := HBoxContainer.new()
 	right_pills.add_theme_constant_override("separation", 18)
 	row.add_child(right_pills)
 
-	var help_btn := CircleIconButton.new()
-	help_btn.custom_minimum_size = Vector2(96, 96)
-	help_btn.icon_kind = CircleIconButton.IconKind.HELP
-	help_btn.circle_mode = true
-	help_btn.pressed.connect(_on_help_pressed)
-	right_pills.add_child(help_btn)
-
 	_sound_btn = CircleIconButton.new()
-	_sound_btn.custom_minimum_size = Vector2(96, 96)
+	_sound_btn.custom_minimum_size = Vector2(114, 114)
 	_sound_btn.icon_kind = CircleIconButton.IconKind.SOUND_ON if SaveManager.sound_enabled else CircleIconButton.IconKind.SOUND_OFF
 	_sound_btn.circle_mode = true
 	_sound_btn.pressed.connect(_toggle_sound)
@@ -264,12 +250,12 @@ func _build_top_bar(theme_col: Color) -> Control:
 
 func _build_brand_header() -> Control:
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 4)
+	box.add_theme_constant_override("separation", 6)
 
 	var title := Label.new()
 	title.text = "Pocket King"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 70)
+	title.add_theme_font_size_override("font_size", 84)
 	title.add_theme_color_override("font_color", Color.WHITE)
 	title.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.25))
 	title.add_theme_constant_override("shadow_offset_y", 6)
@@ -279,7 +265,7 @@ func _build_brand_header() -> Control:
 	var sub := Label.new()
 	sub.text = "Mini Tabletop Game Collection"
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	sub.add_theme_font_size_override("font_size", 26)
+	sub.add_theme_font_size_override("font_size", 30)
 	sub.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0, 0.80))
 	_apply_font(sub, _font_medium)
 	box.add_child(sub)
@@ -304,10 +290,10 @@ func _build_hero_card() -> Control:
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color("faf1dc")
 	sb.set_corner_radius_all(42)
-	sb.content_margin_left = 34
-	sb.content_margin_right = 34
-	sb.content_margin_top = 30
-	sb.content_margin_bottom = 32
+	sb.content_margin_left = 38
+	sb.content_margin_right = 38
+	sb.content_margin_top = 34
+	sb.content_margin_bottom = 36
 	card.add_theme_stylebox_override("panel", sb)
 	wrapper.add_child(card)
 
@@ -348,7 +334,7 @@ void fragment() {
 	card.add_child(sheen)
 
 	var outer := VBoxContainer.new()
-	outer.add_theme_constant_override("separation", 26)
+	outer.add_theme_constant_override("separation", 30)
 	card.add_child(outer)
 
 	var top_info := HBoxContainer.new()
@@ -359,7 +345,7 @@ void fragment() {
 	# Left Title & Level Pill
 	var text_col := VBoxContainer.new()
 	text_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	text_col.add_theme_constant_override("separation", 6)
+	text_col.add_theme_constant_override("separation", 8)
 	top_info.add_child(text_col)
 
 	var spec := PuzzleGenerator.get_level_spec(SaveManager.current_level)
@@ -370,37 +356,37 @@ void fragment() {
 	var lsb := StyleBoxFlat.new()
 	lsb.bg_color = Color(0.545, 0.431, 0.247, 0.16)
 	lsb.set_corner_radius_all(18)
-	lsb.content_margin_left = 18
-	lsb.content_margin_right = 18
-	lsb.content_margin_top = 6
-	lsb.content_margin_bottom = 6
+	lsb.content_margin_left = 20
+	lsb.content_margin_right = 20
+	lsb.content_margin_top = 8
+	lsb.content_margin_bottom = 8
 	lv_pill.add_theme_stylebox_override("panel", lsb)
 	badge_wrap.add_child(lv_pill)
 
 	var lv_lbl := Label.new()
 	lv_lbl.text = "LEVEL %d  •  MATE IN %d" % [SaveManager.current_level, int(spec.mate_in)]
-	lv_lbl.add_theme_font_size_override("font_size", 22)
+	lv_lbl.add_theme_font_size_override("font_size", 25)
 	lv_lbl.add_theme_color_override("font_color", Color("6e5226"))
 	_apply_font(lv_lbl, _font_bold)
 	lv_pill.add_child(lv_lbl)
 
 	var game_lbl := Label.new()
 	game_lbl.text = "Royal Mate"
-	game_lbl.add_theme_font_size_override("font_size", 56)
+	game_lbl.add_theme_font_size_override("font_size", 64)
 	game_lbl.add_theme_color_override("font_color", Color("232933"))
 	_apply_font(game_lbl, _font_black)
 	text_col.add_child(game_lbl)
 
 	var sub_lbl := Label.new()
 	sub_lbl.text = "Checkmate in exact moves"
-	sub_lbl.add_theme_font_size_override("font_size", 25)
+	sub_lbl.add_theme_font_size_override("font_size", 28)
 	sub_lbl.add_theme_color_override("font_color", Color("5f523a"))
 	_apply_font(sub_lbl, _font_medium)
 	text_col.add_child(sub_lbl)
 
 	# Right 3D Mini Checkerboard Vignette with shader-clipped 2x2 squares + overlapping pieces
 	var board_holder := Control.new()
-	board_holder.custom_minimum_size = Vector2(214, 198)
+	board_holder.custom_minimum_size = Vector2(236, 218)
 	board_holder.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	board_holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	top_info.add_child(board_holder)
@@ -451,8 +437,8 @@ void fragment() {
 
 	# Floating chess pieces layered ABOVE the clipped board
 	_float_king = TextureRect.new()
-	_float_king.size = Vector2(96, 108)
-	_float_king.position = Vector2(102, -20)
+	_float_king.size = Vector2(106, 118)
+	_float_king.position = Vector2(114, -22)
 	_float_king_base_y = _float_king.position.y
 	_float_king.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_float_king.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
@@ -463,8 +449,8 @@ void fragment() {
 	board_holder.add_child(_float_king)
 
 	_float_queen = TextureRect.new()
-	_float_queen.size = Vector2(96, 108)
-	_float_queen.position = Vector2(16, 62)
+	_float_queen.size = Vector2(106, 118)
+	_float_queen.position = Vector2(16, 68)
 	_float_queen_base_y = _float_queen.position.y
 	_float_queen.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_float_queen.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
@@ -476,7 +462,7 @@ void fragment() {
 
 	# Full-Width Chunky Dark Play CTA Button with unified 3D shadow lip
 	_play_holder = Control.new()
-	_play_holder.custom_minimum_size = Vector2(0, 114)
+	_play_holder.custom_minimum_size = Vector2(0, 128)
 	_play_holder.resized.connect(func(): _play_holder.pivot_offset = _play_holder.size * 0.5)
 
 	var play_lip := Panel.new()
@@ -523,7 +509,7 @@ void fragment() {
 
 	var play_lbl := Label.new()
 	play_lbl.text = "PLAY LEVEL %d" % SaveManager.current_level
-	play_lbl.add_theme_font_size_override("font_size", 32)
+	play_lbl.add_theme_font_size_override("font_size", 36)
 	play_lbl.add_theme_color_override("font_color", Color.WHITE)
 	_apply_font(play_lbl, _font_bold)
 	play_hbox.add_child(play_lbl)
@@ -559,8 +545,8 @@ func _build_more_games_section() -> Control:
 	wrap.add_child(hdr_row)
 
 	var hdr_lbl := Label.new()
-	hdr_lbl.text = "MORE GAMES SOON"
-	hdr_lbl.add_theme_font_size_override("font_size", 24)
+	hdr_lbl.text = "ARCADE COLLECTION"
+	hdr_lbl.add_theme_font_size_override("font_size", 26)
 	hdr_lbl.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0, 0.85))
 	_apply_font(hdr_lbl, _font_bold)
 	hdr_row.add_child(hdr_lbl)
@@ -574,29 +560,29 @@ func _build_more_games_section() -> Control:
 
 	var grid := GridContainer.new()
 	grid.columns = 2
-	grid.add_theme_constant_override("h_separation", 24)
-	grid.add_theme_constant_override("v_separation", 24)
+	grid.add_theme_constant_override("h_separation", 20)
+	grid.add_theme_constant_override("v_separation", 20)
 	wrap.add_child(grid)
 
-	grid.add_child(_build_teaser_card(
-		"Chess Merge", "2048 Piece Climb", "NEXT", true,
-		Color("f4e4bc"), ChessConstants.W_KNIGHT,
-		"Chess Merge — Swipe & merge Pawn to King!"
+	var cm_sub: String = ("Best: %d" % SaveManager.chess_merge_best_score) if SaveManager.chess_merge_best_score > 0 else "2048 Piece Climb"
+	grid.add_child(_build_game_tile_card(
+		"Chess Merge", cm_sub, "PLAY", Color("ffe074"), Color("1f2937"),
+		Color("f4e4bc"), ChessConstants.W_KNIGHT, _on_play_chess_merge
 	))
-	grid.add_child(_build_teaser_card(
-		"Crown Queens", "Region Logic Grid", "SOON", false,
-		Color("cca96c"), ChessConstants.B_QUEEN,
-		"Crown Queens — 1-Tap Logic Grid!"
+	var kt_sub: String = ("Level %d" % SaveManager.knights_tour_highest_level) if SaveManager.knights_tour_highest_level > 1 else "Path Brain Puzzle"
+	grid.add_child(_build_game_tile_card(
+		"Knight's Tour", kt_sub, "PLAY", Color("ffe074"), Color("1f2937"),
+		Color("dcfce7"), ChessConstants.B_KNIGHT, _on_play_knights_tour
 	))
-	grid.add_child(_build_teaser_card(
-		"Royal Escape", "3D Block Slide", "SOON", false,
-		Color("dbeafe"), ChessConstants.W_ROOK,
-		"Royal Escape — Slide blocks to free the King!"
+	var mc_sub: String = ("Level %d" % SaveManager.morph_chain_highest_level) if SaveManager.morph_chain_highest_level > 1 else "Transform Capture"
+	grid.add_child(_build_game_tile_card(
+		"Morph Chain", mc_sub, "PLAY", Color("ffe074"), Color("1f2937"),
+		Color("e4e8ff"), ChessConstants.W_QUEEN, _on_play_morph_chain
 	))
-	grid.add_child(_build_teaser_card(
-		"Knight's Tour", "Path Brain Puzzle", "SOON", false,
-		Color("dcfce7"), ChessConstants.B_KNIGHT,
-		"Knight's Tour — Visit every square once!"
+	var ks_sub: String = ("Best: %d" % SaveManager.kings_stand_best_score) if SaveManager.kings_stand_best_score > 0 else "Tactical Survival"
+	grid.add_child(_build_game_tile_card(
+		"King's Stand", ks_sub, "PLAY", Color("ffe074"), Color("1f2937"),
+		Color("fde8e8"), ChessConstants.W_KING, _on_play_kings_stand
 	))
 
 	return wrap
@@ -611,10 +597,30 @@ func _build_teaser_card(
 	piece_code: int,
 	toast_msg: String
 ) -> Control:
+	var pill_bg := Color(1.0, 1.0, 1.0, 0.96) if is_next else Color(0.0, 0.0, 0.0, 0.24)
+	var pill_fg := Color("1f2937") if is_next else Color(1.0, 1.0, 1.0, 0.92)
+	var card: Array[Control] = []
+	var cb := func():
+		_on_teaser_tapped(card[0] as Button, toast_msg)
+	var btn := _build_game_tile_card(title_txt, sub_txt, badge_txt, pill_bg, pill_fg, tile_bg, piece_code, cb)
+	card.append(btn)
+	return btn
+
+
+func _build_game_tile_card(
+	title_txt: String,
+	sub_txt: String,
+	badge_txt: String,
+	pill_bg: Color,
+	pill_fg: Color,
+	tile_bg: Color,
+	piece_code: int,
+	on_pressed: Callable
+) -> Control:
 	var btn := Button.new()
 	btn.focus_mode = Control.FOCUS_NONE
 	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	btn.custom_minimum_size = Vector2(0, 238)
+	btn.custom_minimum_size = Vector2(0, 268)
 
 	var empty_sb := StyleBoxEmpty.new()
 	btn.add_theme_stylebox_override("normal", empty_sb)
@@ -668,11 +674,11 @@ void fragment() {
 
 	var col := VBoxContainer.new()
 	col.set_anchors_preset(Control.PRESET_FULL_RECT)
-	col.offset_left = 26
-	col.offset_right = -26
-	col.offset_top = 24
-	col.offset_bottom = -32
-	col.add_theme_constant_override("separation", 12)
+	col.offset_left = 24
+	col.offset_right = -24
+	col.offset_top = 20
+	col.offset_bottom = -28
+	col.add_theme_constant_override("separation", 10)
 	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	btn.add_child(col)
 
@@ -681,7 +687,7 @@ void fragment() {
 	col.add_child(top_bar)
 
 	var icon_box := PanelContainer.new()
-	icon_box.custom_minimum_size = Vector2(88, 88)
+	icon_box.custom_minimum_size = Vector2(96, 96)
 	icon_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var isb := StyleBoxFlat.new()
 	isb.bg_color = tile_bg
@@ -711,19 +717,19 @@ void fragment() {
 	pill.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var psb := StyleBoxFlat.new()
-	psb.bg_color = Color(1.0, 1.0, 1.0, 0.96) if is_next else Color(0.0, 0.0, 0.0, 0.24)
+	psb.bg_color = pill_bg
 	psb.set_corner_radius_all(14)
-	psb.content_margin_left = 14
-	psb.content_margin_right = 14
-	psb.content_margin_top = 4
-	psb.content_margin_bottom = 4
+	psb.content_margin_left = 18
+	psb.content_margin_right = 18
+	psb.content_margin_top = 6
+	psb.content_margin_bottom = 6
 	pill.add_theme_stylebox_override("panel", psb)
 	top_bar.add_child(pill)
 
 	var blbl := Label.new()
 	blbl.text = badge_txt
-	blbl.add_theme_font_size_override("font_size", 20)
-	blbl.add_theme_color_override("font_color", Color("1f2937") if is_next else Color(1.0, 1.0, 1.0, 0.92))
+	blbl.add_theme_font_size_override("font_size", 23)
+	blbl.add_theme_color_override("font_color", pill_fg)
 	_apply_font(blbl, _font_bold)
 	pill.add_child(blbl)
 
@@ -739,19 +745,19 @@ void fragment() {
 
 	var t_lbl := Label.new()
 	t_lbl.text = title_txt
-	t_lbl.add_theme_font_size_override("font_size", 32)
+	t_lbl.add_theme_font_size_override("font_size", 36)
 	t_lbl.add_theme_color_override("font_color", Color.WHITE)
 	_apply_font(t_lbl, _font_bold)
 	titles.add_child(t_lbl)
 
 	var s_lbl := Label.new()
 	s_lbl.text = sub_txt
-	s_lbl.add_theme_font_size_override("font_size", 22)
+	s_lbl.add_theme_font_size_override("font_size", 24)
 	s_lbl.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0, 0.80))
 	_apply_font(s_lbl, _font_medium)
 	titles.add_child(s_lbl)
 
-	btn.pressed.connect(func(): _on_teaser_tapped(btn, toast_msg))
+	btn.pressed.connect(on_pressed)
 	return btn
 
 
@@ -906,22 +912,34 @@ func _show_toast(msg: String) -> void:
 	_toast_tween.tween_callback(func(): _toast_panel.visible = false)
 
 
-func _on_play_royal_mate() -> void:
+func _launch_game(scene_path: String) -> void:
 	if _transitioning or SceneTransition.is_transitioning():
 		return
 	_transitioning = true
 	_sfx.play_ui_tap()
 	if SaveManager.sound_enabled:
 		Input.vibrate_handheld(16)
-	SceneTransition.change_scene("res://scenes/Main.tscn", SceneTransition.Style.CHESS_GRID, Color("111822"), 0.28, 0.36)
+	SceneTransition.change_scene(scene_path, SceneTransition.Style.CHESS_GRID, Color("111822"), 0.28, 0.36)
 
 
-func _on_help_pressed() -> void:
-	_sfx.play_ui_tap()
-	if SaveManager.sound_enabled:
-		Input.vibrate_handheld(8)
-	if _help_popup != null:
-		_help_popup.show_modal()
+func _on_play_royal_mate() -> void:
+	_launch_game("res://scenes/Main.tscn")
+
+
+func _on_play_chess_merge() -> void:
+	_launch_game("res://scenes/ChessMerge.tscn")
+
+
+func _on_play_knights_tour() -> void:
+	_launch_game("res://scenes/KnightsTour.tscn")
+
+
+func _on_play_morph_chain() -> void:
+	_launch_game("res://scenes/MorphChain.tscn")
+
+
+func _on_play_kings_stand() -> void:
+	_launch_game("res://scenes/KingsStand.tscn")
 
 
 func _toggle_sound() -> void:

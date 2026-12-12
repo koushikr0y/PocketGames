@@ -86,6 +86,14 @@ func play_undo() -> void:
 	_play_sfx(_snd_undo, 1.0, -2.0)
 
 
+func play_merge(tier: int, combo_count: int = 1) -> void:
+	_play_sfx(_snd_move, randf_range(0.96, 1.04), -1.0)
+	var note_pitch: float = clampf(0.84 + float(tier - 2) * 0.06 + float(maxi(0, combo_count - 1)) * 0.07, 0.80, 1.65)
+	_play_sfx(_snd_hint_1, note_pitch, -2.5)
+	if tier >= 6 or combo_count >= 2:
+		_play_sfx(_snd_hint_2, clampf(note_pitch * 0.92, 0.85, 1.55), -3.0)
+
+
 func play_ui_tap() -> void:
 	_play_sfx(_snd_ui_tap, 1.0, -3.0)
 
@@ -112,6 +120,8 @@ func set_sound_enabled(enabled: bool) -> void:
 
 
 func _is_sound_enabled() -> bool:
+	if not is_inside_tree():
+		return true
 	var sm := get_node_or_null("/root/SaveManager")
 	if sm != null:
 		return bool(sm.get("sound_enabled"))

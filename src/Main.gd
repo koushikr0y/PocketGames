@@ -3,6 +3,14 @@ extends Control
 ## Root scene controller orchestrating gameplay, live MateSolver defense,
 ## undo stack, hints, promotion, endless progression, and portrait HUD.
 
+const FONT_BLACK_PATH := "res://assets/fonts/Outfit-Black.ttf"
+const FONT_BOLD_PATH := "res://assets/fonts/Outfit-Bold.ttf"
+const FONT_MED_PATH := "res://assets/fonts/Outfit-Medium.ttf"
+
+var _font_black: Font
+var _font_bold: Font
+var _font_medium: Font
+
 var _bg: ColorRect
 var _bg_mat: ShaderMaterial
 var _bg_gray_tween: Tween
@@ -44,6 +52,12 @@ var _undo_prompt_seq: int = 0
 
 
 func _ready() -> void:
+	if ResourceLoader.exists(FONT_BLACK_PATH):
+		_font_black = load(FONT_BLACK_PATH)
+	if ResourceLoader.exists(FONT_BOLD_PATH):
+		_font_bold = load(FONT_BOLD_PATH)
+	if ResourceLoader.exists(FONT_MED_PATH):
+		_font_medium = load(FONT_MED_PATH)
 	_build_ui()
 	resized.connect(_apply_safe_area_margins)
 	call_deferred("_apply_safe_area_margins")
@@ -90,9 +104,9 @@ void fragment() {
 
 	_root_margin = MarginContainer.new()
 	_root_margin.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_root_margin.add_theme_constant_override("margin_left", 40)
-	_root_margin.add_theme_constant_override("margin_right", 40)
-	_root_margin.add_theme_constant_override("margin_top", 88)
+	_root_margin.add_theme_constant_override("margin_left", 28)
+	_root_margin.add_theme_constant_override("margin_right", 28)
+	_root_margin.add_theme_constant_override("margin_top", 84)
 	_root_margin.add_theme_constant_override("margin_bottom", 64)
 	add_child(_root_margin)
 
@@ -100,36 +114,77 @@ void fragment() {
 	root_vbox.add_theme_constant_override("separation", 12)
 	_root_margin.add_child(root_vbox)
 
-	# --- TOP BAR (Title centered cleanly; Restart & Sound pinned top-right) ---
-	var top_bar := Control.new()
-	top_bar.custom_minimum_size = Vector2(0, 196)
+	# --- TOP NAVIGATION BAR + FULL-WIDTH HEADER ---
+	var top_bar := VBoxContainer.new()
+	top_bar.add_theme_constant_override("separation", 10)
 	root_vbox.add_child(top_bar)
 
+	var nav_row := HBoxContainer.new()
+	nav_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	top_bar.add_child(nav_row)
+
+	var menu_btn := CircleIconButton.new()
+	menu_btn.custom_minimum_size = Vector2(104, 104)
+	menu_btn.icon_kind = CircleIconButton.IconKind.GRID
+	menu_btn.circle_mode = false
+	menu_btn.pressed.connect(_on_menu_pressed)
+	nav_row.add_child(menu_btn)
+
+	var nav_sp := Control.new()
+	nav_sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	nav_row.add_child(nav_sp)
+
+	var right_tools := HBoxContainer.new()
+	right_tools.add_theme_constant_override("separation", 12)
+	nav_row.add_child(right_tools)
+
+	_help_btn = CircleIconButton.new()
+	_help_btn.custom_minimum_size = Vector2(104, 104)
+	_help_btn.icon_kind = CircleIconButton.IconKind.HELP
+	_help_btn.circle_mode = false
+	_help_btn.pressed.connect(_on_help_pressed)
+	right_tools.add_child(_help_btn)
+
+	var restart_btn := CircleIconButton.new()
+	restart_btn.custom_minimum_size = Vector2(104, 104)
+	restart_btn.icon_kind = CircleIconButton.IconKind.RESTART
+	restart_btn.circle_mode = false
+	restart_btn.pressed.connect(_restart_level)
+	right_tools.add_child(restart_btn)
+
+	_sound_btn = CircleIconButton.new()
+	_sound_btn.custom_minimum_size = Vector2(104, 104)
+	_sound_btn.icon_kind = CircleIconButton.IconKind.SOUND_ON if SaveManager.sound_enabled else CircleIconButton.IconKind.SOUND_OFF
+	_sound_btn.circle_mode = false
+	_sound_btn.pressed.connect(_toggle_sound)
+	right_tools.add_child(_sound_btn)
+
 	var title_box := VBoxContainer.new()
-	title_box.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	title_box.offset_left = 296
-	title_box.offset_right = -296
-	title_box.add_theme_constant_override("separation", 4)
+	title_box.add_theme_constant_override("separation", 6)
 	top_bar.add_child(title_box)
 
 	_level_lbl = Label.new()
 	_level_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_level_lbl.text = "Level 1"
-	_level_lbl.add_theme_font_size_override("font_size", 32)
-	_level_lbl.add_theme_color_override("font_color", Color(1, 1, 1, 0.84))
+	_level_lbl.add_theme_font_size_override("font_size", 36)
+	_level_lbl.add_theme_color_override("font_color", Color(1, 1, 1, 0.86))
 	_level_lbl.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.25))
 	_level_lbl.add_theme_constant_override("shadow_offset_y", 2)
+	if _font_bold != null:
+		_level_lbl.add_theme_font_override("font", _font_bold)
 	title_box.add_child(_level_lbl)
 
 	_mate_lbl = Label.new()
 	_mate_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_mate_lbl.text = "Mate in 1"
-	_mate_lbl.add_theme_font_size_override("font_size", 66)
+	_mate_lbl.add_theme_font_size_override("font_size", 76)
 	_mate_lbl.add_theme_color_override("font_color", Color.WHITE)
 	_mate_lbl.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.30))
-	_mate_lbl.add_theme_constant_override("shadow_offset_y", 5)
+	_mate_lbl.add_theme_constant_override("shadow_offset_y", 6)
 	_mate_lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.20))
-	_mate_lbl.add_theme_constant_override("outline_size", 5)
+	_mate_lbl.add_theme_constant_override("outline_size", 6)
+	if _font_black != null:
+		_mate_lbl.add_theme_font_override("font", _font_black)
 	title_box.add_child(_mate_lbl)
 
 	var pill_center := CenterContainer.new()
@@ -140,60 +195,21 @@ void fragment() {
 	pill_sb.bg_color = Color(0, 0, 0, 0.24)
 	pill_sb.border_color = Color(1, 1, 1, 0.16)
 	pill_sb.set_border_width_all(2)
-	pill_sb.set_corner_radius_all(22)
-	pill_sb.set_content_margin_all(8)
-	pill_sb.content_margin_left = 26
-	pill_sb.content_margin_right = 26
+	pill_sb.set_corner_radius_all(24)
+	pill_sb.set_content_margin_all(10)
+	pill_sb.content_margin_left = 30
+	pill_sb.content_margin_right = 30
 	_pill_panel.add_theme_stylebox_override("panel", pill_sb)
 	pill_center.add_child(_pill_panel)
 
 	_moves_pill = Label.new()
 	_moves_pill.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_moves_pill.text = "Moves left: 1"
-	_moves_pill.add_theme_font_size_override("font_size", 28)
+	_moves_pill.add_theme_font_size_override("font_size", 30)
 	_moves_pill.add_theme_color_override("font_color", Color(1, 1, 1, 0.94))
+	if _font_bold != null:
+		_moves_pill.add_theme_font_override("font", _font_bold)
 	_pill_panel.add_child(_moves_pill)
-
-	var left_tools := HBoxContainer.new()
-	left_tools.set_anchors_preset(Control.PRESET_TOP_LEFT)
-	left_tools.offset_top = 8
-	left_tools.add_theme_constant_override("separation", 10)
-	top_bar.add_child(left_tools)
-
-	var menu_btn := CircleIconButton.new()
-	menu_btn.custom_minimum_size = Vector2(92, 92)
-	menu_btn.icon_kind = CircleIconButton.IconKind.GRID
-	menu_btn.circle_mode = false
-	menu_btn.pressed.connect(_on_menu_pressed)
-	left_tools.add_child(menu_btn)
-
-	var right_tools := HBoxContainer.new()
-	right_tools.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	right_tools.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	right_tools.offset_top = 8
-	right_tools.add_theme_constant_override("separation", 10)
-	top_bar.add_child(right_tools)
-
-	_help_btn = CircleIconButton.new()
-	_help_btn.custom_minimum_size = Vector2(92, 92)
-	_help_btn.icon_kind = CircleIconButton.IconKind.HELP
-	_help_btn.circle_mode = false
-	_help_btn.pressed.connect(_on_help_pressed)
-	right_tools.add_child(_help_btn)
-
-	var restart_btn := CircleIconButton.new()
-	restart_btn.custom_minimum_size = Vector2(92, 92)
-	restart_btn.icon_kind = CircleIconButton.IconKind.RESTART
-	restart_btn.circle_mode = false
-	restart_btn.pressed.connect(_restart_level)
-	right_tools.add_child(restart_btn)
-
-	_sound_btn = CircleIconButton.new()
-	_sound_btn.custom_minimum_size = Vector2(92, 92)
-	_sound_btn.icon_kind = CircleIconButton.IconKind.SOUND_ON if SaveManager.sound_enabled else CircleIconButton.IconKind.SOUND_OFF
-	_sound_btn.circle_mode = false
-	_sound_btn.pressed.connect(_toggle_sound)
-	right_tools.add_child(_sound_btn)
 
 	# --- BOARD AREA ---
 	var board_holder := Control.new()
@@ -223,6 +239,8 @@ void fragment() {
 	_checkmate_banner.add_theme_constant_override("shadow_offset_y", 6)
 	_checkmate_banner.visible = false
 	_checkmate_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if _font_black != null:
+		_checkmate_banner.add_theme_font_override("font", _font_black)
 	board_holder.add_child(_checkmate_banner)
 
 	_loading_lbl = Label.new()
@@ -232,13 +250,15 @@ void fragment() {
 	_loading_lbl.add_theme_font_size_override("font_size", 36)
 	_loading_lbl.add_theme_color_override("font_color", Color(1, 1, 1, 0.85))
 	_loading_lbl.visible = false
+	if _font_bold != null:
+		_loading_lbl.add_theme_font_override("font", _font_bold)
 	board_holder.add_child(_loading_lbl)
 
 	# --- BOTTOM CONTROLS ---
 	_bottom_bar = HBoxContainer.new()
-	_bottom_bar.custom_minimum_size = Vector2(0, 176)
+	_bottom_bar.custom_minimum_size = Vector2(0, 204)
 	_bottom_bar.alignment = BoxContainer.ALIGNMENT_CENTER
-	_bottom_bar.add_theme_constant_override("separation", 64)
+	_bottom_bar.add_theme_constant_override("separation", 72)
 	root_vbox.add_child(_bottom_bar)
 
 	_hint_btn = CircleIconButton.new()
@@ -263,6 +283,11 @@ void fragment() {
 	add_child(_promo_popup)
 
 	_help_popup = HowToPlayPopup.new()
+	_help_popup.set_rules("Royal Mate", [
+		["1", "Checkmate in N", "Deliver checkmate before Moves Left runs out."],
+		["2", "Tap Piece, Tap Dot", "Tap any White piece, then tap a glowing square."],
+		["3", "Hint & Undo", "Tap Hint once for the piece, twice for the move."],
+	], "TACTICAL CHESS")
 	add_child(_help_popup)
 
 

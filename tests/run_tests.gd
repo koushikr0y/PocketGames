@@ -15,6 +15,10 @@ func _init() -> void:
 	_test_generator_determinism_and_validity()
 	_test_serialization_roundtrip()
 	_test_sound_fx_synthesis()
+	_test_chess_merge_board()
+	_test_knights_tour()
+	_test_morph_chain()
+	_test_kings_stand()
 
 	if _failures == 0:
 		print("ALL TESTS PASSED!")
@@ -189,3 +193,151 @@ func _test_sound_fx_synthesis() -> void:
 	_assert(music.data.size() > 100000 and music.loop_end > 0, "Ambient loop must contain audio frames")
 	sfx.free()
 	print("[OK] SoundFX procedural SFX & ambient loop synthesis")
+
+
+func _test_chess_merge_board() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 42
+
+	# 1. Row [1, 1, 1, 1] sliding left must merge into [2, 2, 0, 0] + 1 spawn, never triple/quad-merge
+	var b := ChessMergeBoard.new()
+	b.cells[0] = 1
+	b.cells[1] = 1
+	b.cells[2] = 1
+	b.cells[3] = 1
+	var res := b.slide(Vector2i(-1, 0), rng)
+	_assert(bool(res.get("changed", false)), "ChessMerge slide must detect changes")
+	_assert(b.cells[0] == 2 and b.cells[1] == 2, "Row [1,1,1,1] left slide must merge pairs once -> [2,2,...]")
+	_assert(int(res.get("combo_count", 0)) == 2, "Two merges in one swipe must report combo_count == 2")
+	_assert(b.score == 12, "Two Knight merges (4+4) + combo bonus (4) must equal 12")
+
+	# 2. Tier 11 cap: two Emperor Kings (tier 11) must NOT merge past MAX_TIER
+	var cap_b := ChessMergeBoard.new()
+	cap_b.cells[0] = ChessMergeBoard.MAX_TIER
+	cap_b.cells[1] = ChessMergeBoard.MAX_TIER
+	var res_cap := cap_b.slide(Vector2i(-1, 0), rng)
+	_assert(not bool(res_cap.get("changed", false)), "Two Emperor Kings at edge must stay capped cleanly")
+
+	# 3. Checkerboard with no equal neighbors must report game_over / no legal moves
+	var full_b := ChessMergeBoard.new()
+	for y in range(4):
+		for x in range(4):
+			full_b.cells[y * 4 + x] = 1 + ((x + y) % 3) + (3 if y % 2 == 1 else 0)
+	_assert(not full_b.has_legal_moves(), "Full non-matching board must have no legal moves")
+
+	# 4. Serialize / deserialize roundtrip
+	var ser := b.serialize()
+	var restored := ChessMergeBoard.deserialize(ser)
+	_assert(restored.score == b.score and restored.cells == b.cells, "ChessMergeBoard serialization roundtrip preserved")
+	print("[OK] ChessMergeBoard rules, tier cap, game-over, and serialization")
+
+
+func _test_knights_tour() -> void:
+	# 1. Starter and procedural levels 1..8 and 13 must be deterministic, connected, and Warnsdorff-solvable
+	for lv in [1, 2, 3, 4, 5, 7, 13]:
+		var a := KnightsTourGenerator.generate_level(lv)
+		var b := KnightsTourGenerator.generate_level(lv)
+		var ba: KnightsTourBoard = a.board
+		var bb: KnightsTourBoard = b.board
+		_assert(ba != null and ba.active_count() >= 10, "KnightsTour level %d active tiles >= 10" % lv)
+		_assert(ba.valid_mask == bb.valid_mask and ba.start_sq == bb.start_sq, "KnightsTour level %d must be deterministic" % lv)
+
+		var res := KnightsTourSolver.solve_from_state(ba, 35000)
+		_assert(bool(res.get("solvable", false)), "KnightsTour level %d must solve cleanly" % lv)
+		var sim := ba.clone()
+		for nxt_sq in res.remaining_path:
+			_assert(sim.step_to(int(nxt_sq)), "KnightsTour step to %d on level %d must be legal" % [int(nxt_sq), lv])
+		_assert(sim.is_solved(), "KnightsTour level %d full path must visit all active tiles" % lv)
+
+		# Test rewind_to_square backtracks path cleanly
+		if sim.path.size() >= 3:
+			var target_sq: int = sim.path[1]
+			_assert(sim.rewind_to_square(target_sq) and sim.path.size() == 2 and sim.current_square() == target_sq, "KnightsTour rewind_to_square must truncate path")
+
+	# 2. Serialization roundtrip
+	var lv2 := KnightsTourGenerator.generate_level(2).board as KnightsTourBoard
+	var legals := lv2.get_legal_next_squares()
+	_assert(not legals.is_empty(), "KnightsTour level 2 must have opening legal jumps")
+	lv2.step_to(legals[0])
+	var ser := lv2.serialize()
+	var dec := KnightsTourBoard.deserialize(ser)
+	_assert(dec.valid_mask == lv2.valid_mask and dec.path == lv2.path, "KnightsTour serialization roundtrip preserved")
+	print("[OK] KnightsTour Warnsdorff DFS, cutout rules, backtrack, and serialization")
+
+
+func _test_morph_chain() -> void:
+	for lv in [1, 2, 3, 5, 9, 15]:
+		var a := MorphChainGenerator.generate_level(lv)
+		var b := MorphChainGenerator.generate_level(lv)
+		var ba: MorphChainBoard = a.board
+		var bb: MorphChainBoard = b.board
+		_assert(ba != null and ba.targets_remaining() >= 3, "MorphChain level %d must have >= 3 targets" % lv)
+		_assert(ba.valid_mask == bb.valid_mask and ba.active_sq == bb.active_sq and ba.enemies == bb.enemies, "MorphChain level %d must be deterministic" % lv)
+
+		var sol := MorphChainSolver.solve_from_state(ba, 15000)
+		_assert(bool(sol.get("solvable", false)), "MorphChain level %d must be solvable" % lv)
+		var sim := ba.clone()
+		var expected_last_type: int = ChessConstants.TYPE_NONE
+		for sq in sol.path:
+			var tsq: int = int(sq)
+			_assert(sim.enemies.has(tsq), "MorphChain step %d must target enemy" % tsq)
+			expected_last_type = int(sim.enemies[tsq])
+			var rec := sim.apply_capture(tsq)
+			_assert(not rec.is_empty(), "MorphChain capture %d on level %d must be legal" % [tsq, lv])
+			_assert(sim.active_type == expected_last_type, "MorphChain active_type must morph into captured piece")
+		_assert(sim.is_solved(), "MorphChain level %d solution must clear all enemies" % lv)
+		if sol.path.size() >= 2:
+			_assert(sim.undo() and sim.targets_remaining() == 1, "MorphChain undo must restore captured enemy")
+
+	# Dead-end & serialization roundtrip check
+	var st := MorphChainBoard.new(4, 4)
+	st.active_sq = 12
+	st.active_type = ChessConstants.TYPE_PAWN
+	st.enemies = {15: ChessConstants.TYPE_ROOK} # Pawn at (0,3) cannot capture (3,3)
+	_assert(st.is_dead_end(), "MorphChain isolated enemy unreachable must trigger dead-end")
+	var dec := MorphChainBoard.deserialize(st.serialize())
+	_assert(dec.active_sq == st.active_sq and dec.enemies == st.enemies, "MorphChain serialization roundtrip preserved")
+	print("[OK] MorphChain morph capture rules, DFS solver, cutouts, and serialization")
+
+
+func _test_kings_stand() -> void:
+	# 1. Check / pin legality, Knight Leap, Royal Shield, and single-run Undo
+	var kb := KingsStandBoard.new(42)
+	kb.king_sq = 27 # (2, 5)
+	kb.enemies = [
+		{"sq": 12, "type": ChessConstants.TYPE_ROOK}, # (2, 2) threatens column 2 -> sq 27 is in check!
+		{"sq": 15, "type": ChessConstants.TYPE_PAWN}, # (0, 3) threatens (1, 4)=21
+	]
+	kb.shield_charges = 1
+	kb.leap_charges = 2
+	kb.sweep_level = 0
+	kb.pending_boons.clear()
+	kb.game_over = false
+
+	var legal := kb.get_legal_king_moves()
+	_assert(not legal.has(22), "KingsStand King cannot step into Rook line along col 2 (sq 22)")
+	_assert(not legal.has(21), "KingsStand King cannot step onto Pawn diagonal at sq 21")
+	_assert(legal.has(26) and legal.has(28), "KingsStand King can step off col 2 to sq 26 or sq 28")
+
+	_assert(kb.toggle_leap(), "KingsStand Knight Leap should toggle when charges > 0")
+	var leap_moves := kb.get_legal_king_moves()
+	_assert(leap_moves.has(16) or leap_moves.has(18) or leap_moves.has(20), "KingsStand Knight Leap offers L-jump squares")
+	var first_leap := int(leap_moves[0])
+	var move_res := kb.move_king(first_leap)
+	_assert(bool(move_res.get("used_leap", false)) and kb.leap_charges == 1, "KingsStand Leap consumes 1 charge")
+
+	_assert(kb.can_undo() and kb.undo_last_move(), "KingsStand first undo must succeed")
+	_assert(kb.undo_used_in_run and not kb.can_undo(), "KingsStand undo is limited to 1 per run")
+
+	# 2. Wave clear -> Boon draft -> Wave 2 spawn -> Serialization
+	var wb := KingsStandBoard.new(77)
+	wb.king_sq = 12 # (2, 2)
+	wb.enemies = [{"sq": 7, "type": ChessConstants.TYPE_PAWN}] # (2, 1), only threatens (1,2) & (3,2), so (2,1) is safe capture
+	wb.pending_boons.clear()
+	var wres := wb.move_king(7)
+	_assert(bool(wres.get("wave_cleared", false)) and wb.pending_boons.size() == 3, "KingsStand wave clear opens 3 Royal Boons")
+	_assert(wb.apply_boon(KingsStandBoard.BOON_ROYAL_SHIELD) and wb.wave == 2 and not wb.enemies.is_empty(), "KingsStand boon application advances to Wave 2")
+
+	var dec := KingsStandBoard.deserialize(wb.serialize())
+	_assert(dec.wave == wb.wave and dec.score == wb.score and dec.shield_charges == wb.shield_charges, "KingsStand serialization roundtrip preserved")
+	print("[OK] KingsStand threat rules, Knight Leap, Royal Shield, waves, and serialization")
