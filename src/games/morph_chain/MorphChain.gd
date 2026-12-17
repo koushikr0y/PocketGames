@@ -173,23 +173,13 @@ func _build_ui() -> void:
 	pill_row.add_theme_constant_override("separation", 14)
 	title_box.add_child(pill_row)
 
-	var form_pill := _make_status_pill()
-	pill_row.add_child(form_pill)
-	_form_pill_lbl = Label.new()
-	_form_pill_lbl.text = "Form: Knight"
-	_form_pill_lbl.add_theme_font_size_override("font_size", 30)
-	_form_pill_lbl.add_theme_color_override("font_color", Color("ffe074"))
-	_apply_font(_form_pill_lbl, _font_bold)
-	form_pill.add_child(_form_pill_lbl)
+	var form_res := TabletopUITheme.make_tactile_pill("", "Form: Knight", _font_bold, _font_bold, false, TabletopUITheme.GOLD_ACCENT)
+	pill_row.add_child(form_res.panel)
+	_form_pill_lbl = form_res.val_lbl
 
-	var targets_pill := _make_status_pill()
-	pill_row.add_child(targets_pill)
-	_targets_pill_lbl = Label.new()
-	_targets_pill_lbl.text = "Targets: 0"
-	_targets_pill_lbl.add_theme_font_size_override("font_size", 30)
-	_targets_pill_lbl.add_theme_color_override("font_color", Color.WHITE)
-	_apply_font(_targets_pill_lbl, _font_bold)
-	targets_pill.add_child(_targets_pill_lbl)
+	var targets_res := TabletopUITheme.make_tactile_pill("", "Targets: 0", _font_bold, _font_bold, false, Color.WHITE)
+	pill_row.add_child(targets_res.panel)
+	_targets_pill_lbl = targets_res.val_lbl
 
 	# --- 3D BOARD ---
 	var board_holder := Control.new()
@@ -259,21 +249,6 @@ func _build_ui() -> void:
 		"TRANSFORM PUZZLE"
 	)
 	add_child(_help_popup)
-
-
-func _make_status_pill() -> PanelContainer:
-	var pill := PanelContainer.new()
-	var psb := StyleBoxFlat.new()
-	psb.bg_color = Color(0, 0, 0, 0.24)
-	psb.border_color = Color(1, 1, 1, 0.16)
-	psb.set_border_width_all(2)
-	psb.set_corner_radius_all(22)
-	psb.content_margin_left = 22
-	psb.content_margin_right = 22
-	psb.content_margin_top = 8
-	psb.content_margin_bottom = 8
-	pill.add_theme_stylebox_override("panel", psb)
-	return pill
 
 
 func _apply_safe_area_margins() -> void:

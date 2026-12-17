@@ -19,6 +19,7 @@ func _init() -> void:
 	_test_knights_tour()
 	_test_morph_chain()
 	_test_kings_stand()
+	_test_arena_chess()
 
 	if _failures == 0:
 		print("ALL TESTS PASSED!")
@@ -341,3 +342,39 @@ func _test_kings_stand() -> void:
 	var dec := KingsStandBoard.deserialize(wb.serialize())
 	_assert(dec.wave == wb.wave and dec.score == wb.score and dec.shield_charges == wb.shield_charges, "KingsStand serialization roundtrip preserved")
 	print("[OK] KingsStand threat rules, Knight Leap, Royal Shield, waves, and serialization")
+
+
+func _test_arena_chess() -> void:
+	# 1. Starting 6x6 symmetry & opening legal move count (10 pawn steps + 4 knight jumps = 14)
+	var rules := ArenaChessRules.new()
+	_assert(rules.state.width == 6 and rules.state.height == 6, "ArenaChess starting board must be 6x6")
+	var opening := rules.state.generate_legal_moves()
+	_assert(opening.size() == 10, "ArenaChess 6x6 opening must have 10 legal moves (6 pawn + 4 knight) for White, got %d" % opening.size())
+
+	# 2. Search engine captures free hanging Black Queen cleanly
+	var st := ChessState.new(6, 6)
+	st.set_piece_xy(0, 5, ChessConstants.W_KING)
+	st.set_piece_xy(2, 3, ChessConstants.W_ROOK)
+	st.set_piece_xy(5, 0, ChessConstants.B_KING)
+	st.set_piece_xy(2, 1, ChessConstants.B_QUEEN)
+	st.turn = ChessConstants.WHITE
+	st.recompute_metadata()
+	var res := ArenaMatchEngine.pick_move(st, 1200, 120.0)
+	var best_m := int(res.get("move", 0))
+	_assert(best_m != 0 and ChessConstants.move_to(best_m) == (1 * 6 + 2), "ArenaMatchEngine must capture hanging Black Queen at (2, 1)")
+
+	# 3. Matched opponent handles never expose bot/AI phrasing
+	for _i in range(12):
+		var opp := ArenaMatchEngine.generate_matched_opponent(1000)
+		var lower := str(opp.get("name", "")).to_lower()
+		_assert(not lower.contains("bot") and not lower.contains("cpu") and not lower.contains("ai"), "Arena opponent name must not reveal non-human terms: %s" % lower)
+		_assert(int(opp.get("rating", 0)) >= 550, "Arena opponent rating must stay realistic")
+
+	# 4. Threefold repetition & insufficient material draw checks
+	var inf_st := ChessState.new(6, 6)
+	inf_st.set_piece_xy(0, 0, ChessConstants.B_KING)
+	inf_st.set_piece_xy(5, 5, ChessConstants.W_KING)
+	inf_st.set_piece_xy(2, 2, ChessConstants.W_KNIGHT)
+	inf_st.recompute_metadata()
+	_assert(ArenaChessRules.is_insufficient_material(inf_st), "K+N vs K on 6x6 must trigger insufficient material")
+	print("[OK] ArenaChess 6x6 rules, search engine, opponent roster purity, and draw detection")

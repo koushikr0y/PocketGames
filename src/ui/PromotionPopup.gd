@@ -57,12 +57,17 @@ func _ready() -> void:
 	_hbox = HBoxContainer.new()
 	_hbox.add_theme_constant_override("separation", 18)
 	vbox.add_child(_hbox)
+	_populate_choices(ChessConstants.WHITE)
 
+
+func _populate_choices(color: int) -> void:
+	for ch in _hbox.get_children():
+		ch.queue_free()
 	var choices: Array[Array] = [
-		[ChessConstants.TYPE_QUEEN, ChessConstants.W_QUEEN],
-		[ChessConstants.TYPE_ROOK, ChessConstants.W_ROOK],
-		[ChessConstants.TYPE_BISHOP, ChessConstants.W_BISHOP],
-		[ChessConstants.TYPE_KNIGHT, ChessConstants.W_KNIGHT],
+		[ChessConstants.TYPE_QUEEN, ChessConstants.make_piece(color, ChessConstants.TYPE_QUEEN)],
+		[ChessConstants.TYPE_ROOK, ChessConstants.make_piece(color, ChessConstants.TYPE_ROOK)],
+		[ChessConstants.TYPE_BISHOP, ChessConstants.make_piece(color, ChessConstants.TYPE_BISHOP)],
+		[ChessConstants.TYPE_KNIGHT, ChessConstants.make_piece(color, ChessConstants.TYPE_KNIGHT)],
 	]
 	for item in choices:
 		var ptype: int = item[0]
@@ -94,6 +99,11 @@ func _ready() -> void:
 			piece_chosen.emit(ptype)
 		)
 		_hbox.add_child(btn)
+
+
+func open_popup_for_color(color: int) -> void:
+	_populate_choices(color)
+	open_popup()
 
 
 func set_bottom_margin(margin_px: float) -> void:

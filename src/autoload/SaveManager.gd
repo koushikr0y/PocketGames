@@ -31,6 +31,12 @@ var kings_stand_best_score: int = 0
 var kings_stand_best_wave: int = 1
 var kings_stand_active_run: Dictionary = {}
 
+var arena_skill: int = 1000
+var arena_wins: int = 0
+var arena_losses: int = 0
+var arena_draws: int = 0
+var arena_pending_match: Dictionary = {}
+
 var _session_play_update_checked: bool = false
 
 
@@ -96,6 +102,13 @@ func load_progress() -> void:
 			var ks_run: Variant = ks_raw.get("active_run", {})
 			kings_stand_active_run = ks_run.duplicate(true) if (ks_run is Dictionary) else {}
 
+		var ar_raw: Variant = games_raw.get("arena", {})
+		if ar_raw is Dictionary:
+			arena_skill = clampi(int(ar_raw.get("skill", ar_raw.get("rating", 1000))), 400, 3200)
+			arena_wins = maxi(0, int(ar_raw.get("wins", 0)))
+			arena_losses = maxi(0, int(ar_raw.get("losses", 0)))
+			arena_draws = maxi(0, int(ar_raw.get("draws", 0)))
+
 	completed_levels.clear()
 	var comp_arr: Variant = data.get("completed_levels", [])
 	if comp_arr is Array:
@@ -140,6 +153,12 @@ func save_progress() -> void:
 				"best_score": kings_stand_best_score,
 				"best_wave": kings_stand_best_wave,
 				"active_run": kings_stand_active_run,
+			},
+			"arena": {
+				"skill": arena_skill,
+				"wins": arena_wins,
+				"losses": arena_losses,
+				"draws": arena_draws,
 			},
 		},
 	}
@@ -265,6 +284,35 @@ func clear_kings_stand_run() -> void:
 	kings_stand_active_run = {}
 	save_progress()
 	progression_changed.emit()
+
+
+func set_arena_pending_match(match_cfg: Dictionary) -> void:
+	arena_pending_match = match_cfg.duplicate(true)
+
+
+func record_arena_result(result: String, opponent_skill: int) -> int:
+	## result: "win" | "loss" | "draw". Quietly calibrates internal matchmaking skill.
+	var actual: float = 0.5
+	if result == "win":
+		actual = 1.0
+		arena_wins += 1
+	elif result == "loss":
+		actual = 0.0
+		arena_losses += 1
+	else:
+		arena_draws += 1
+
+	var expected: float = 1.0 / (1.0 + pow(10.0, float(opponent_skill - arena_skill) / 400.0))
+	var delta: int = int(round(32.0 * (actual - expected)))
+	if result == "win":
+		delta = maxi(6, delta)
+	elif result == "loss":
+		delta = mini(-5, delta)
+	var old_skill: int = arena_skill
+	arena_skill = clampi(arena_skill + delta, 400, 3200)
+	save_progress()
+	progression_changed.emit()
+	return arena_skill - old_skill
 
 
 func _sorted_int_keys(dict_map: Dictionary) -> Array[int]:

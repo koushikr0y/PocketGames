@@ -1,8 +1,8 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene format=3 uid="uid://cmbu8btgn8jcf"]
 
-[ext_resource type="Script" path="res://src/games/kings_stand/KingsStand.gd" id="1_ks"]
+[ext_resource type="Script" uid="uid://btdkl46u6h6l4" path="res://src/games/kings_stand/KingsStand.gd" id="1_ks"]
 
-[node name="KingsStand" type="Control"]
+[node name="KingsStand" type="Control" unique_id=1495156862]
 layout_mode = 3
 anchors_preset = 15
 anchor_right = 1.0

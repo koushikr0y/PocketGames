@@ -188,25 +188,9 @@ void fragment() {
 	var pill_center := CenterContainer.new()
 	title_box.add_child(pill_center)
 
-	var pill_panel := PanelContainer.new()
-	var pill_sb := StyleBoxFlat.new()
-	pill_sb.bg_color = Color(0, 0, 0, 0.24)
-	pill_sb.border_color = Color(1, 1, 1, 0.16)
-	pill_sb.set_border_width_all(2)
-	pill_sb.set_corner_radius_all(24)
-	pill_sb.set_content_margin_all(10)
-	pill_sb.content_margin_left = 30
-	pill_sb.content_margin_right = 30
-	pill_panel.add_theme_stylebox_override("panel", pill_sb)
-	pill_center.add_child(pill_panel)
-
-	_tiles_pill_lbl = Label.new()
-	_tiles_pill_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_tiles_pill_lbl.text = "Tiles left: 11"
-	_tiles_pill_lbl.add_theme_font_size_override("font_size", 30)
-	_tiles_pill_lbl.add_theme_color_override("font_color", Color(1, 1, 1, 0.94))
-	_apply_font(_tiles_pill_lbl, _font_bold)
-	pill_panel.add_child(_tiles_pill_lbl)
+	var tiles_res := TabletopUITheme.make_tactile_pill("", "Tiles left: 11", _font_bold, _font_bold, false, Color.WHITE)
+	pill_center.add_child(tiles_res.panel)
+	_tiles_pill_lbl = tiles_res.val_lbl
 
 	# --- 3D BOARD AREA ---
 	var board_holder := Control.new()

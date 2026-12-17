@@ -162,23 +162,13 @@ func _build_ui() -> void:
 	score_row.add_theme_constant_override("separation", 14)
 	title_box.add_child(score_row)
 
-	var sc_pill := _make_dark_pill(22)
-	score_row.add_child(sc_pill)
-	_score_lbl = Label.new()
-	_score_lbl.text = "SCORE 0"
-	_score_lbl.add_theme_font_size_override("font_size", 30)
-	_score_lbl.add_theme_color_override("font_color", Color.WHITE)
-	_apply_font(_score_lbl, _font_bold)
-	sc_pill.add_child(_score_lbl)
+	var sc_res := TabletopUITheme.make_tactile_pill("", "SCORE 0", _font_bold, _font_black, false, Color.WHITE)
+	score_row.add_child(sc_res.panel)
+	_score_lbl = sc_res.val_lbl
 
-	var best_pill := _make_dark_pill(22)
-	score_row.add_child(best_pill)
-	_best_lbl = Label.new()
-	_best_lbl.text = "BEST 0"
-	_best_lbl.add_theme_font_size_override("font_size", 30)
-	_best_lbl.add_theme_color_override("font_color", Color("ffe074"))
-	_apply_font(_best_lbl, _font_bold)
-	best_pill.add_child(_best_lbl)
+	var best_res := TabletopUITheme.make_tactile_pill("", "BEST 0", _font_bold, _font_black, false, TabletopUITheme.GOLD_ACCENT)
+	score_row.add_child(best_res.panel)
+	_best_lbl = best_res.val_lbl
 
 	# --- ROYAL BOONS STATUS BAR ---
 	var boon_bar := HBoxContainer.new()
@@ -186,32 +176,22 @@ func _build_ui() -> void:
 	boon_bar.add_theme_constant_override("separation", 14)
 	root_vbox.add_child(boon_bar)
 
-	var shield_pill := _make_dark_pill(20)
-	boon_bar.add_child(shield_pill)
-	_shield_lbl = Label.new()
-	_shield_lbl.text = "SHIELD 1"
-	_shield_lbl.add_theme_font_size_override("font_size", 26)
-	_shield_lbl.add_theme_color_override("font_color", Color("93c5fd"))
-	_apply_font(_shield_lbl, _font_bold)
-	shield_pill.add_child(_shield_lbl)
+	var shield_res := TabletopUITheme.make_tactile_pill("", "SHIELD 1", _font_bold, _font_bold, false, Color("93c5fd"))
+	boon_bar.add_child(shield_res.panel)
+	_shield_lbl = shield_res.val_lbl
 
 	_leap_btn = Button.new()
 	_leap_btn.text = "LEAP ×1"
 	_leap_btn.focus_mode = Control.FOCUS_NONE
-	_leap_btn.custom_minimum_size = Vector2(210, 54)
+	_leap_btn.custom_minimum_size = Vector2(210, 58)
 	_leap_btn.add_theme_font_size_override("font_size", 26)
-	_apply_font(_leap_btn, _font_bold)
+	_apply_font(_leap_btn, _font_black)
 	_leap_btn.pressed.connect(_on_leap_toggle_pressed)
 	boon_bar.add_child(_leap_btn)
 
-	var sweep_pill := _make_dark_pill(20)
-	boon_bar.add_child(sweep_pill)
-	_sweep_lbl = Label.new()
-	_sweep_lbl.text = "SWEEP Lv0"
-	_sweep_lbl.add_theme_font_size_override("font_size", 26)
-	_sweep_lbl.add_theme_color_override("font_color", Color("fde68a"))
-	_apply_font(_sweep_lbl, _font_bold)
-	sweep_pill.add_child(_sweep_lbl)
+	var sweep_res := TabletopUITheme.make_tactile_pill("", "SWEEP Lv0", _font_bold, _font_bold, false, Color("fde68a"))
+	boon_bar.add_child(sweep_res.panel)
+	_sweep_lbl = sweep_res.val_lbl
 
 	# --- 3D BOARD ---
 	var board_holder := Control.new()
@@ -266,21 +246,6 @@ func _build_ui() -> void:
 		"TACTICAL SURVIVAL"
 	)
 	add_child(_help_popup)
-
-
-func _make_dark_pill(corner: int) -> PanelContainer:
-	var pill := PanelContainer.new()
-	var psb := StyleBoxFlat.new()
-	psb.bg_color = Color(0, 0, 0, 0.24)
-	psb.border_color = Color(1, 1, 1, 0.16)
-	psb.set_border_width_all(2)
-	psb.set_corner_radius_all(corner)
-	psb.content_margin_left = 20
-	psb.content_margin_right = 20
-	psb.content_margin_top = 8
-	psb.content_margin_bottom = 8
-	pill.add_theme_stylebox_override("panel", psb)
-	return pill
 
 
 func _build_boon_modal() -> void:
@@ -416,22 +381,11 @@ func _build_gameover_modal() -> void:
 
 
 func _make_cream_cta(txt: String, bg_col: Color, hov_col: Color) -> Button:
-	var b := Button.new()
-	b.text = txt
-	b.focus_mode = Control.FOCUS_NONE
-	b.custom_minimum_size = Vector2(0, 96)
-	b.add_theme_font_size_override("font_size", 32)
-	b.add_theme_color_override("font_color", Color.WHITE)
-	_apply_font(b, _font_bold)
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = bg_col
-	sb.set_corner_radius_all(26)
-	b.add_theme_stylebox_override("normal", sb)
-	var sbh := sb.duplicate()
-	sbh.bg_color = hov_col
-	b.add_theme_stylebox_override("hover", sbh)
-	b.add_theme_stylebox_override("pressed", sbh)
-	return b
+	var btn := TabletopUITheme.create_3d_button(txt, bg_col, bg_col.darkened(0.42), Color.WHITE, _font_bold, 32, 96.0, 26, 7)
+	var hov_sb: StyleBoxFlat = btn.get_theme_stylebox("hover").duplicate()
+	hov_sb.bg_color = hov_col
+	btn.add_theme_stylebox_override("hover", hov_sb)
+	return btn
 
 
 func _apply_safe_area_margins() -> void:
@@ -491,14 +445,17 @@ func _refresh_hud() -> void:
 	_leap_btn.text = ("LEAP ARMED" if _board.leap_armed else "LEAP ×%d" % _board.leap_charges)
 	_leap_btn.disabled = (_board.leap_charges <= 0 or _board.game_over)
 	var lsb := StyleBoxFlat.new()
-	lsb.bg_color = Color("f59e0b") if _board.leap_armed else Color(0, 0, 0, 0.28)
-	lsb.border_color = Color("ffe074") if _board.leap_charges > 0 else Color(1, 1, 1, 0.14)
+	lsb.bg_color = Color("f59e0b") if _board.leap_armed else TabletopUITheme.OBSIDIAN_FACE
+	lsb.border_color = TabletopUITheme.GOLD_ACCENT if _board.leap_charges > 0 else Color(1, 1, 1, 0.16)
 	lsb.set_border_width_all(2)
 	lsb.set_corner_radius_all(20)
+	lsb.shadow_color = TabletopUITheme.GOLD_LIP if _board.leap_armed else TabletopUITheme.OBSIDIAN_LIP
+	lsb.shadow_size = 0
+	lsb.shadow_offset = Vector2(0, 5)
 	_leap_btn.add_theme_stylebox_override("normal", lsb)
 	_leap_btn.add_theme_stylebox_override("hover", lsb)
 	_leap_btn.add_theme_stylebox_override("pressed", lsb)
-	_leap_btn.add_theme_color_override("font_color", Color("1f2937") if _board.leap_armed else Color("ffe074"))
+	_leap_btn.add_theme_color_override("font_color", TabletopUITheme.TEXT_DARK if _board.leap_armed else TabletopUITheme.GOLD_ACCENT)
 
 	_undo_btn.disabled = (not _board.can_undo()) or _turn_busy
 	_undo_btn.queue_redraw()
@@ -575,9 +532,12 @@ func _show_boon_modal() -> void:
 		btn.custom_minimum_size = Vector2(0, 118)
 		var bsb := StyleBoxFlat.new()
 		bsb.bg_color = info[2]
-		bsb.border_color = Color("b89861")
+		bsb.border_color = TabletopUITheme.CREAM_LIP
 		bsb.set_border_width_all(3)
 		bsb.set_corner_radius_all(24)
+		bsb.shadow_color = TabletopUITheme.CREAM_LIP
+		bsb.shadow_size = 0
+		bsb.shadow_offset = Vector2(0, 6)
 		bsb.content_margin_left = 26
 		bsb.content_margin_right = 26
 		btn.add_theme_stylebox_override("normal", bsb)

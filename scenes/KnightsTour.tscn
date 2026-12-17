@@ -1,8 +1,8 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene format=3 uid="uid://8ekdlnbknxoo"]
 
-[ext_resource type="Script" path="res://src/games/knights_tour/KnightsTour.gd" id="1_kt"]
+[ext_resource type="Script" uid="uid://cnudho3577ct2" path="res://src/games/knights_tour/KnightsTour.gd" id="1_kt"]
 
-[node name="KnightsTour" type="Control"]
+[node name="KnightsTour" type="Control" unique_id=928879457]
 layout_mode = 3
 anchors_preset = 15
 anchor_right = 1.0

@@ -231,55 +231,33 @@ void fragment() {
 
 
 func _make_stat_pill(caption: String, val_txt: String) -> Dictionary:
-	var panel := PanelContainer.new()
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.0, 0.0, 0.0, 0.24)
-	sb.border_color = Color(1.0, 1.0, 1.0, 0.16)
-	sb.set_border_width_all(2)
-	sb.set_corner_radius_all(24)
-	sb.content_margin_left = 26
-	sb.content_margin_right = 26
-	sb.content_margin_top = 8
-	sb.content_margin_bottom = 8
-	panel.add_theme_stylebox_override("panel", sb)
-
-	var hbox := HBoxContainer.new()
-	hbox.add_theme_constant_override("separation", 12)
-	panel.add_child(hbox)
-
-	var cap_lbl := Label.new()
-	cap_lbl.text = caption
-	cap_lbl.add_theme_font_size_override("font_size", 24)
-	cap_lbl.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0, 0.72))
-	_apply_font(cap_lbl, _font_bold)
-	hbox.add_child(cap_lbl)
-
-	var val_lbl := Label.new()
-	val_lbl.text = val_txt
-	val_lbl.add_theme_font_size_override("font_size", 32)
-	val_lbl.add_theme_color_override("font_color", Color.WHITE)
-	_apply_font(val_lbl, _font_black)
-	hbox.add_child(val_lbl)
-
-	return { "panel": panel, "val_lbl": val_lbl }
+	var val_col: Color = TabletopUITheme.GOLD_ACCENT if caption == "BEST" else Color.WHITE
+	return TabletopUITheme.make_tactile_pill(caption, val_txt, _font_bold, _font_black, false, val_col)
 
 
 func _build_evolution_ladder() -> Control:
+	var styles := TabletopUITheme.make_3d_panel_style(
+		TabletopUITheme.OBSIDIAN_FACE,
+		TabletopUITheme.OBSIDIAN_LIP,
+		24,
+		6,
+		Color(0.898, 0.741, 0.341, 0.38)
+	)
 	var panel := PanelContainer.new()
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.0, 0.0, 0.0, 0.22)
-	sb.border_color = Color(1.0, 1.0, 1.0, 0.14)
-	sb.set_border_width_all(2)
-	sb.set_corner_radius_all(24)
-	sb.content_margin_left = 18
-	sb.content_margin_right = 18
-	sb.content_margin_top = 12
-	sb.content_margin_bottom = 12
-	panel.add_theme_stylebox_override("panel", sb)
+	panel.add_theme_stylebox_override("panel", styles.lip)
+
+	var face := PanelContainer.new()
+	var fsb: StyleBoxFlat = styles.face
+	fsb.content_margin_left = 16
+	fsb.content_margin_right = 16
+	fsb.content_margin_top = 10
+	fsb.content_margin_bottom = 10
+	face.add_theme_stylebox_override("panel", fsb)
+	panel.add_child(face)
 
 	var vbox := VBoxContainer.new()
 	vbox.add_theme_constant_override("separation", 8)
-	panel.add_child(vbox)
+	face.add_child(vbox)
 
 	_ladder_status_lbl = Label.new()
 	_ladder_status_lbl.text = "Highest Rank: Pawn (2)"

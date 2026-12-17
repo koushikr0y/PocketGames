@@ -1,8 +1,8 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene format=3 uid="uid://d23txtbl2xeig"]
 
-[ext_resource type="Script" path="res://src/Hub.gd" id="1_hub"]
+[ext_resource type="Script" uid="uid://ilqsx5eap24x" path="res://src/Hub.gd" id="1_hub"]
 
-[node name="Hub" type="Control"]
+[node name="Hub" type="Control" unique_id=1568214227]
 layout_mode = 3
 anchors_preset = 15
 anchor_right = 1.0
