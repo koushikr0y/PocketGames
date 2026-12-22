@@ -699,6 +699,7 @@ func _process(delta: float) -> void:
 	if approx_idx != _last_tick_idx:
 		_last_tick_idx = approx_idx
 		_sfx.play_select()
+		Haptics.trigger(22, 0.35)
 
 	if u >= 1.0:
 		_lock_on_opponent()
@@ -724,8 +725,7 @@ func _lock_on_opponent() -> void:
 	_cancel_btn.modulate.a = 0.0
 	_reel_strip.position.x = _target_x
 	_sfx.play_check()
-	if SaveManager.sound_enabled:
-		Input.vibrate_handheld(28)
+	Haptics.check()
 
 	var pcol: int = int(_pending_cfg.get("player_color", ChessConstants.WHITE))
 	var k_path := ChessConstants.piece_texture_path(ChessConstants.make_piece(pcol, ChessConstants.TYPE_KING))

@@ -154,16 +154,26 @@ static func create_3d_button(
 	btn.resized.connect(func(): btn.pivot_offset = btn.size * 0.5)
 	btn.button_down.connect(func():
 		if not btn.disabled:
-			btn.position.y += 2.0
+			Haptics.tap()
+			btn.pivot_offset = btn.size * 0.5
 			var tw := btn.create_tween()
-			tw.tween_property(btn, "scale", Vector2(0.98, 0.97), 0.06)
+			tw.tween_property(btn, "scale", Vector2(0.965, 0.945), 0.06).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	)
 	btn.button_up.connect(func():
-		btn.position.y -= 2.0
+		btn.pivot_offset = btn.size * 0.5
 		var tw := btn.create_tween()
-		tw.tween_property(btn, "scale", Vector2.ONE, 0.14).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		tw.tween_property(btn, "scale", Vector2.ONE, 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	)
 	return btn
+
+
+static func pop_control(ctrl: Control, peak_scale: float = 1.12) -> void:
+	if ctrl == null or not is_instance_valid(ctrl):
+		return
+	ctrl.pivot_offset = ctrl.size * 0.5
+	var tw := ctrl.create_tween()
+	tw.tween_property(ctrl, "scale", Vector2(peak_scale, peak_scale), 0.07).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(ctrl, "scale", Vector2.ONE, 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 
 static func make_tactile_pill(

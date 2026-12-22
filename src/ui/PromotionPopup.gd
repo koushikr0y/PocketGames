@@ -33,13 +33,14 @@ func _ready() -> void:
 	_panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
 
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.11, 0.14, 0.19, 0.95)
-	sb.set_corner_radius_all(30)
+	sb.bg_color = TabletopUITheme.OBSIDIAN_FACE
+	sb.set_corner_radius_all(32)
 	sb.set_content_margin_all(22)
-	sb.border_color = Color(1, 1, 1, 0.24)
+	sb.border_color = TabletopUITheme.GOLD_RIM
 	sb.set_border_width_all(3)
-	sb.shadow_color = Color(0, 0, 0, 0.35)
-	sb.shadow_size = 16
+	sb.shadow_color = Color(0, 0, 0, 0.42)
+	sb.shadow_size = 20
+	sb.shadow_offset = Vector2(0, 10)
 	_panel.add_theme_stylebox_override("panel", sb)
 	add_child(_panel)
 
@@ -73,19 +74,36 @@ func _populate_choices(color: int) -> void:
 		var ptype: int = item[0]
 		var pcode: int = item[1]
 		var btn := Button.new()
+		btn.focus_mode = Control.FOCUS_NONE
 		btn.custom_minimum_size = Vector2(150, 162)
 		var b_style := StyleBoxFlat.new()
-		b_style.bg_color = Color(0.96, 0.92, 0.84, 1.0)
+		b_style.bg_color = TabletopUITheme.CREAM_FACE
+		b_style.border_color = TabletopUITheme.CREAM_LIP
+		b_style.set_border_width_all(2)
 		b_style.set_corner_radius_all(22)
+		b_style.shadow_color = TabletopUITheme.CREAM_LIP
+		b_style.shadow_size = 0
+		b_style.shadow_offset = Vector2(0, 6)
 		btn.add_theme_stylebox_override("normal", b_style)
 
 		var b_hover := b_style.duplicate()
-		b_hover.bg_color = Color(1.0, 0.96, 0.76, 1.0)
+		b_hover.bg_color = Color("fff5cc")
+		b_hover.border_color = TabletopUITheme.GOLD_ACCENT
 		btn.add_theme_stylebox_override("hover", b_hover)
-		btn.add_theme_stylebox_override("pressed", b_hover)
+
+		var b_press := b_hover.duplicate()
+		b_press.shadow_offset = Vector2(0, 2)
+		btn.add_theme_stylebox_override("pressed", b_press)
+
+		btn.resized.connect(func(): btn.pivot_offset = btn.size * 0.5)
+		btn.button_down.connect(func(): Haptics.tap())
 
 		var tex_rect := TextureRect.new()
 		tex_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+		tex_rect.offset_left = 10
+		tex_rect.offset_top = 10
+		tex_rect.offset_right = -10
+		tex_rect.offset_bottom = -10
 		tex_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		tex_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		tex_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -95,6 +113,7 @@ func _populate_choices(color: int) -> void:
 		btn.add_child(tex_rect)
 
 		btn.pressed.connect(func():
+			Haptics.capture()
 			visible = false
 			piece_chosen.emit(ptype)
 		)
@@ -130,8 +149,21 @@ func open_popup() -> void:
 	_panel.modulate.a = 0.0
 	visible = true
 
+	Haptics.tap()
 	_anim_tween = create_tween().set_parallel(true)
 	_anim_tween.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	_anim_tween.tween_property(_panel, "position:y", target_y, 0.22)
 	_anim_tween.tween_property(_panel, "scale", Vector2.ONE, 0.20)
 	_anim_tween.tween_property(_panel, "modulate:a", 1.0, 0.14)
+
+	var kids := _hbox.get_children()
+	for i in range(kids.size()):
+		var tile := kids[i] as Control
+		if tile != null:
+			tile.pivot_offset = Vector2(75, 81)
+			tile.scale = Vector2(0.55, 0.55)
+			tile.modulate.a = 0.0
+			var d := 0.04 + float(i) * 0.045
+			var ttw := create_tween().set_parallel(true)
+			ttw.tween_property(tile, "scale", Vector2.ONE, 0.22).set_delay(d).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+			ttw.tween_property(tile, "modulate:a", 1.0, 0.14).set_delay(d)

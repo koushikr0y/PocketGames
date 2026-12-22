@@ -204,6 +204,7 @@ func _ready() -> void:
 	_ok_btn.add_theme_stylebox_override("pressed", ok_p)
 
 	_ok_btn.button_down.connect(func():
+		Haptics.tap()
 		var tw := create_tween()
 		tw.tween_property(_ok_btn, "position:y", 5.0, 0.05)
 	)
@@ -344,11 +345,25 @@ func show_modal() -> void:
 	_card.modulate.a = 0.0
 	visible = true
 
+	Haptics.tap()
 	_anim_tween = create_tween().set_parallel(true)
 	_anim_tween.tween_property(_backdrop, "modulate:a", 1.0, 0.16)
 	_anim_tween.tween_property(_card, "position:y", target_pos.y, 0.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	_anim_tween.tween_property(_card, "scale", Vector2.ONE, 0.20).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	_anim_tween.tween_property(_card, "modulate:a", 1.0, 0.14)
+
+	if _steps_box != null:
+		var rows := _steps_box.get_children()
+		for i in range(rows.size()):
+			var r := rows[i] as Control
+			if r != null:
+				r.modulate.a = 0.0
+				r.pivot_offset = r.size * 0.5
+				r.scale = Vector2(0.92, 0.92)
+				var d := 0.08 + float(i) * 0.055
+				var rtw := create_tween().set_parallel(true)
+				rtw.tween_property(r, "modulate:a", 1.0, 0.18).set_delay(d)
+				rtw.tween_property(r, "scale", Vector2.ONE, 0.22).set_delay(d).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 
 func hide_modal() -> void:

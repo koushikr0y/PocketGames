@@ -32,6 +32,9 @@ var _float_queen: TextureRect
 var _float_king: TextureRect
 var _float_queen_base_y: float = 0.0
 var _float_king_base_y: float = 0.0
+var _duel_wk: TextureRect
+var _duel_bk: TextureRect
+var _live_dot: Panel
 var _float_time: float = 0.0
 
 var _toast_panel: PanelContainer
@@ -93,6 +96,12 @@ func _process(delta: float) -> void:
 		_float_queen.position.y = _float_queen_base_y + sin(_float_time * 1.9) * 7.0
 	if _float_king != null:
 		_float_king.position.y = _float_king_base_y + sin(_float_time * 1.65 + 1.8) * 6.5
+	if _duel_wk != null:
+		_duel_wk.position.y = 16.0 + sin(_float_time * 2.2) * 3.5
+	if _duel_bk != null:
+		_duel_bk.position.y = 16.0 + sin(_float_time * 2.2 + 2.4) * 3.5
+	if _live_dot != null:
+		_live_dot.modulate.a = 0.55 + 0.45 * sin(_float_time * 4.5)
 
 
 func _build_ui() -> void:
@@ -527,6 +536,7 @@ void fragment() {
 
 	_play_btn.resized.connect(func(): _play_btn.pivot_offset = _play_btn.size * 0.5)
 	_play_btn.button_down.connect(func():
+		Haptics.tap()
 		if _hero_pulse_tween and _hero_pulse_tween.is_valid():
 			_hero_pulse_tween.kill()
 		_play_holder.pivot_offset = _play_holder.size * 0.5
@@ -649,6 +659,7 @@ func _build_arena_banner() -> Control:
 	if ResourceLoader.exists(wk_p):
 		wk_tr.texture = load(wk_p)
 	crest_ctrl.add_child(wk_tr)
+	_duel_wk = wk_tr
 
 	var bk_tr := TextureRect.new()
 	bk_tr.size = Vector2(62, 62)
@@ -660,6 +671,7 @@ func _build_arena_banner() -> Control:
 	if ResourceLoader.exists(bk_p):
 		bk_tr.texture = load(bk_p)
 	crest_ctrl.add_child(bk_tr)
+	_duel_bk = bk_tr
 
 	var txt_col := VBoxContainer.new()
 	txt_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -682,6 +694,7 @@ func _build_arena_banner() -> Control:
 	ldsb.set_corner_radius_all(6)
 	live_dot.add_theme_stylebox_override("panel", ldsb)
 	live_row.add_child(live_dot)
+	_live_dot = live_dot
 
 	var live_lbl := Label.new()
 	live_lbl.text = "LIVE • 3 MIN BLITZ"
@@ -738,6 +751,7 @@ func _build_arena_banner() -> Control:
 
 	btn.resized.connect(func(): btn.pivot_offset = btn.size * 0.5)
 	btn.button_down.connect(func():
+		Haptics.tap()
 		face.position.y = 5.0
 		var tw := create_tween()
 		tw.tween_property(btn, "scale", Vector2(0.985, 0.985), 0.06)
@@ -973,7 +987,10 @@ func _build_game_tile_card(
 	_apply_font(s_lbl, _font_bold)
 	titles.add_child(s_lbl)
 
-	btn.resized.connect(func(): btn.pivot_offset = btn.size * 0.5)
+	btn.resized.connect(func():
+		btn.pivot_offset = btn.size * 0.5
+		icon_lip.pivot_offset = icon_lip.size * 0.5
+	)
 	btn.mouse_entered.connect(func():
 		fsb.bg_color = TabletopUITheme.CREAM_FACE.lightened(0.03)
 	)
@@ -981,14 +998,17 @@ func _build_game_tile_card(
 		fsb.bg_color = TabletopUITheme.CREAM_FACE
 	)
 	btn.button_down.connect(func():
+		Haptics.tap()
 		face.position.y = 5.0
-		var tw := create_tween()
+		var tw := create_tween().set_parallel(true)
 		tw.tween_property(btn, "scale", Vector2(0.96, 0.96), 0.06)
+		tw.tween_property(icon_lip, "scale", Vector2(1.08, 1.08), 0.08).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	)
 	btn.button_up.connect(func():
 		face.position.y = 0.0
-		var tw := create_tween()
-		tw.tween_property(btn, "scale", Vector2.ONE, 0.14).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		var tw := create_tween().set_parallel(true)
+		tw.tween_property(btn, "scale", Vector2.ONE, 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		tw.tween_property(icon_lip, "scale", Vector2.ONE, 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	)
 	btn.pressed.connect(on_pressed)
 	return btn
@@ -1101,8 +1121,7 @@ func _apply_safe_area_margins() -> void:
 
 func _on_mascot_tapped() -> void:
 	_sfx.play_hint(1)
-	if SaveManager.sound_enabled:
-		Input.vibrate_handheld(12)
+	Haptics.tap()
 	if _mascot_btn != null:
 		_mascot_btn.pivot_offset = _mascot_btn.size * 0.5
 		var tw := create_tween()
@@ -1117,8 +1136,7 @@ func _on_mascot_tapped() -> void:
 
 func _on_teaser_tapped(btn: Button, msg: String) -> void:
 	_sfx.play_select()
-	if SaveManager.sound_enabled:
-		Input.vibrate_handheld(10)
+	Haptics.tap()
 
 	btn.pivot_offset = btn.size * 0.5
 	var jtw := create_tween()
@@ -1150,8 +1168,7 @@ func _launch_game(scene_path: String) -> void:
 		return
 	_transitioning = true
 	_sfx.play_ui_tap()
-	if SaveManager.sound_enabled:
-		Input.vibrate_handheld(16)
+	Haptics.move()
 	SceneTransition.change_scene(scene_path, SceneTransition.Style.CHESS_GRID, Color("111822"), 0.28, 0.36)
 
 
@@ -1179,8 +1196,7 @@ func _on_play_arena() -> void:
 	if _transitioning or SceneTransition.is_transitioning():
 		return
 	_sfx.play_ui_tap()
-	if SaveManager.sound_enabled:
-		Input.vibrate_handheld(16)
+	Haptics.move()
 	_mm_overlay.start_search()
 
 

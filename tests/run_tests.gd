@@ -20,6 +20,7 @@ func _init() -> void:
 	_test_morph_chain()
 	_test_kings_stand()
 	_test_arena_chess()
+	_test_haptics_and_settings()
 
 	if _failures == 0:
 		print("ALL TESTS PASSED!")
@@ -378,3 +379,26 @@ func _test_arena_chess() -> void:
 	inf_st.recompute_metadata()
 	_assert(ArenaChessRules.is_insufficient_material(inf_st), "K+N vs K on 6x6 must trigger insufficient material")
 	print("[OK] ArenaChess 6x6 rules, search engine, opponent roster purity, and draw detection")
+
+
+func _test_haptics_and_settings() -> void:
+	# All Haptics presets must execute safely headless without errors
+	Haptics.tap()
+	Haptics.move()
+	Haptics.capture()
+	Haptics.check()
+	Haptics.victory()
+	Haptics.fail()
+
+	var sm_script: GDScript = load("res://src/autoload/SaveManager.gd")
+	_assert(sm_script != null, "SaveManager script must load")
+	if sm_script != null:
+		var sm: Node = sm_script.new()
+		_assert(bool(sm.get("haptics_enabled")) == true, "SaveManager.haptics_enabled defaults true")
+		sm.free()
+
+	var manifest := FileAccess.get_file_as_string("res://android/build/src/main/AndroidManifest.xml")
+	_assert(manifest.contains("android.permission.VIBRATE"), "Base AndroidManifest must declare VIBRATE permission")
+	var plugin_kt := FileAccess.get_file_as_string("res://android/build/src/main/java/com/intentdev/pocketking/PlayUpdatePlugin.kt")
+	_assert(plugin_kt.contains("fun vibrate("), "PlayUpdatePlugin must expose native vibrate() method")
+	print("[OK] Haptics presets, SaveManager.haptics_enabled, and Android VIBRATE manifest/plugin")

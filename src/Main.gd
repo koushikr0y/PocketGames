@@ -401,8 +401,9 @@ func _show_checkmate_banner() -> void:
 
 
 func _haptic(duration_ms: int) -> void:
-	if SaveManager.sound_enabled:
-		Input.vibrate_handheld(duration_ms)
+	var boosted: int = maxi(28, duration_ms * 2)
+	var amp: float = clampf(float(boosted) / 80.0, 0.55, 1.0)
+	Haptics.trigger(boosted, amp)
 
 
 func _on_player_move_attempted(from_sq: int, to_sq: int) -> void:
@@ -473,7 +474,7 @@ func _execute_white_move(m: int) -> void:
 		if _active_level != req_level or not _level_finished:
 			return
 		_sfx.play_win()
-		_haptic(40)
+		Haptics.victory()
 		_show_checkmate_banner()
 		_board_view.play_checkmate_effect(_current_state.black_king_sq)
 
@@ -486,7 +487,7 @@ func _execute_white_move(m: int) -> void:
 	# Check immediate stalemate or out-of-moves failure -> greyscale scene + Undo only (no modal popup)
 	if (not black_in_check and black_legal.is_empty()) or _moves_left <= 0:
 		_sfx.play_fail()
-		_haptic(30)
+		Haptics.fail()
 		_board_view.shake_camera(0.045, 0.18)
 		var reason: String = "Stalemate!" if black_legal.is_empty() else "Out of Moves"
 		_enter_fail_state(reason)
@@ -538,7 +539,7 @@ func _execute_white_move(m: int) -> void:
 	# Check if Black checkmated or stalemated White -> greyscale scene + Undo only
 	if _current_state.generate_legal_moves().is_empty():
 		_sfx.play_fail()
-		_haptic(30)
+		Haptics.fail()
 		_board_view.shake_camera(0.045, 0.18)
 		var reason2: String = "Checkmated!" if _current_state.is_in_check(ChessConstants.WHITE) else "Stalemate!"
 		_enter_fail_state(reason2)

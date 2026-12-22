@@ -377,8 +377,7 @@ func _on_square_tapped(sq: int) -> void:
 		_board_view.clear_hint()
 		_board_view.move_knight_to(sq)
 		_sfx.play_move()
-		if SaveManager.sound_enabled:
-			Input.vibrate_handheld(10)
+		Haptics.move()
 		_update_hud()
 
 		if _board.is_solved():
@@ -490,8 +489,7 @@ func _handle_victory() -> void:
 	_exit_dead_end()
 	_board_view.play_victory_wave()
 	_sfx.play_win()
-	if SaveManager.sound_enabled:
-		Input.vibrate_handheld(28)
+	Haptics.victory()
 
 	_victory_banner.text = "TOUR COMPLETE!"
 	_victory_banner.visible = true
@@ -514,7 +512,11 @@ func _update_hud() -> void:
 	_level_lbl.text = "Level %d" % _active_level
 	if _board != null:
 		var remaining: int = maxi(0, _board.active_count() - _board.path.size())
-		_tiles_pill_lbl.text = "Tiles left: %d" % remaining if remaining > 0 else "Tour Complete!"
+		var new_txt: String = "Tiles left: %d" % remaining if remaining > 0 else "Tour Complete!"
+		var changed: bool = (_tiles_pill_lbl.text != new_txt)
+		_tiles_pill_lbl.text = new_txt
+		if changed:
+			TabletopUITheme.pop_control(_tiles_pill_lbl.get_parent().get_parent().get_parent() as Control, 1.10)
 		_undo_btn.disabled = _board.path.size() <= 1 or _level_finished
 		_hint_btn.disabled = _level_finished or _dead_end
 	else:

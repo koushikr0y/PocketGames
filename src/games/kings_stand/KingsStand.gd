@@ -435,12 +435,21 @@ func _refresh_hud() -> void:
 	if _board == null:
 		return
 	_wave_lbl.text = "Wave %d" % _board.wave
-	_score_lbl.text = "SCORE %d" % _board.score
+	var new_sc: String = "SCORE %d" % _board.score
+	if _score_lbl.text != new_sc:
+		_score_lbl.text = new_sc
+		TabletopUITheme.pop_control(_score_lbl.get_parent().get_parent().get_parent() as Control, 1.10)
 	var best_s: int = maxi(_board.score, SaveManager.kings_stand_best_score)
 	_best_lbl.text = "BEST %d" % best_s
 
-	_shield_lbl.text = "SHIELD %d" % _board.shield_charges
-	_sweep_lbl.text = "SWEEP Lv%d" % _board.sweep_level
+	var new_sh: String = "SHIELD %d" % _board.shield_charges
+	if _shield_lbl.text != new_sh:
+		_shield_lbl.text = new_sh
+		TabletopUITheme.pop_control(_shield_lbl.get_parent().get_parent().get_parent() as Control, 1.10)
+	var new_sw: String = "SWEEP Lv%d" % _board.sweep_level
+	if _sweep_lbl.text != new_sw:
+		_sweep_lbl.text = new_sw
+		TabletopUITheme.pop_control(_sweep_lbl.get_parent().get_parent().get_parent() as Control, 1.10)
 
 	_leap_btn.text = ("LEAP ARMED" if _board.leap_armed else "LEAP ×%d" % _board.leap_charges)
 	_leap_btn.disabled = (_board.leap_charges <= 0 or _board.game_over)
@@ -466,6 +475,8 @@ func _on_leap_toggle_pressed() -> void:
 		return
 	if _board.toggle_leap():
 		_sfx.play_select()
+		Haptics.tap()
+		TabletopUITheme.pop_control(_leap_btn, 1.09)
 		_refresh_hud()
 		_board_view.refresh_overlays()
 
@@ -483,27 +494,31 @@ func _on_king_move_requested(dest_sq: int) -> void:
 	if not captured.is_empty():
 		_sfx.play_capture()
 		_board_view.trigger_shake(0.045, 0.12)
+		Haptics.capture()
 	else:
 		_sfx.play_move()
-	if SaveManager.sound_enabled:
-		Input.vibrate_handheld(16 if not captured.is_empty() else 8)
+		Haptics.move()
 
 	_board_view.play_turn_animation(res, func():
 		_turn_busy = false
 		if bool(res.get("shield_saved", false)):
 			_sfx.play_hint(2)
+			Haptics.check()
 			_flash_banner("SHIELD SAVED!", Color("93c5fd"))
 		elif bool(res.get("in_check", false)) and not bool(res.get("game_over", false)):
 			_sfx.play_check()
+			Haptics.check()
 			_flash_banner("CHECK!", Color("fca5a5"))
 
 		if bool(res.get("wave_cleared", false)):
 			_sfx.play_win()
+			Haptics.victory()
 			SaveManager.update_kings_stand_run(_board.score, _board.wave, _board.serialize())
 			_refresh_hud()
 			_show_boon_modal()
 		elif bool(res.get("game_over", false)):
 			_sfx.play_fail()
+			Haptics.fail()
 			_set_dead_visual(true)
 			SaveManager.update_kings_stand_run(_board.score, _board.wave, {})
 			SaveManager.clear_kings_stand_run()
@@ -570,6 +585,7 @@ func _show_boon_modal() -> void:
 
 		btn.pressed.connect(func():
 			_sfx.play_ui_tap()
+			Haptics.capture()
 			_boon_modal.visible = false
 			_board.apply_boon(str(boon_id))
 			_board_view.sync_from_board()
@@ -581,6 +597,20 @@ func _show_boon_modal() -> void:
 		_boon_cards_box.add_child(btn)
 
 	_boon_modal.visible = true
+	_boon_modal.modulate.a = 0.0
+	var b_mtw := create_tween()
+	b_mtw.tween_property(_boon_modal, "modulate:a", 1.0, 0.16)
+	var b_kids := _boon_cards_box.get_children()
+	for idx in range(b_kids.size()):
+		var bcard := b_kids[idx] as Control
+		if bcard != null:
+			bcard.pivot_offset = bcard.size * 0.5
+			bcard.scale = Vector2(0.88, 0.88)
+			bcard.modulate.a = 0.0
+			var d := 0.06 + float(idx) * 0.055
+			var ctw := create_tween().set_parallel(true)
+			ctw.tween_property(bcard, "scale", Vector2.ONE, 0.22).set_delay(d).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+			ctw.tween_property(bcard, "modulate:a", 1.0, 0.15).set_delay(d)
 
 
 func _show_gameover_modal() -> void:
@@ -591,6 +621,9 @@ func _show_gameover_modal() -> void:
 	]
 	_go_undo_btn.visible = _board.can_undo()
 	_gameover_modal.visible = true
+	_gameover_modal.modulate.a = 0.0
+	var gtw := create_tween()
+	gtw.tween_property(_gameover_modal, "modulate:a", 1.0, 0.18)
 
 
 func _flash_banner(txt: String, col: Color) -> void:
@@ -658,6 +691,5 @@ func _toggle_sound() -> void:
 
 func _on_menu_pressed() -> void:
 	_sfx.play_ui_tap()
-	if SaveManager.sound_enabled:
-		Input.vibrate_handheld(12)
+	Haptics.tap()
 	SceneTransition.change_scene("res://scenes/Hub.tscn", SceneTransition.Style.HEX_IRIS, Color("111822"), 0.24, 0.32)

@@ -347,8 +347,14 @@ func _refresh_hud() -> void:
 		return
 	var p_name := MorphChainBoard.piece_type_name(_board.active_type)
 	var suffix := " (↑)" if _board.active_type == ChessConstants.TYPE_PAWN else ""
-	_form_pill_lbl.text = "Form: %s%s" % [p_name, suffix]
-	_targets_pill_lbl.text = "Targets: %d" % _board.targets_remaining()
+	var f_txt: String = "Form: %s%s" % [p_name, suffix]
+	var t_txt: String = "Targets: %d" % _board.targets_remaining()
+	if _form_pill_lbl.text != f_txt:
+		_form_pill_lbl.text = f_txt
+		TabletopUITheme.pop_control(_form_pill_lbl.get_parent().get_parent().get_parent() as Control, 1.10)
+	if _targets_pill_lbl.text != t_txt:
+		_targets_pill_lbl.text = t_txt
+		TabletopUITheme.pop_control(_targets_pill_lbl.get_parent().get_parent().get_parent() as Control, 1.10)
 	_undo_btn.disabled = _board.move_history.is_empty() or _level_finished
 	_hint_btn.disabled = _level_finished or _dead_end
 	_undo_btn.queue_redraw()
@@ -366,8 +372,7 @@ func _on_capture_requested(to_sq: int) -> void:
 	_cached_hint = {}
 	_board_view.input_enabled = false
 	_sfx.play_capture()
-	if SaveManager.sound_enabled:
-		Input.vibrate_handheld(16)
+	Haptics.capture()
 
 	_board_view.play_capture_animation(rec, func():
 		_refresh_hud()
@@ -386,8 +391,7 @@ func _handle_victory() -> void:
 	_set_dead_end_visual(false)
 	_board_view.trigger_shake(0.06, 0.18)
 	_sfx.play_win()
-	if SaveManager.sound_enabled:
-		Input.vibrate_handheld(30)
+	Haptics.victory()
 
 	SaveManager.mark_morph_chain_completed(_active_level)
 
@@ -410,6 +414,7 @@ func _handle_dead_end() -> void:
 	_board_view.input_enabled = true
 	_set_dead_end_visual(true)
 	_sfx.play_fail()
+	Haptics.fail()
 	_refresh_hud()
 
 
@@ -496,6 +501,5 @@ func _toggle_sound() -> void:
 
 func _on_menu_pressed() -> void:
 	_sfx.play_ui_tap()
-	if SaveManager.sound_enabled:
-		Input.vibrate_handheld(12)
+	Haptics.tap()
 	SceneTransition.change_scene("res://scenes/Hub.tscn", SceneTransition.Style.HEX_IRIS, Color("111822"), 0.24, 0.32)

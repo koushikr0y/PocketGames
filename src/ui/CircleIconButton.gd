@@ -15,6 +15,8 @@ var _fg_disabled: Color = Color(0.25, 0.28, 0.32, 0.55)
 
 
 var _press_tween: Tween
+var _press_depth: float = 0.0
+var _pulse_t: float = 0.0
 
 
 func _ready() -> void:
@@ -32,22 +34,40 @@ func _ready() -> void:
 	button_up.connect(_on_btn_up)
 
 
+func _process(delta: float) -> void:
+	if circle_mode and icon_kind == IconKind.HINT and not disabled:
+		_pulse_t += delta
+		queue_redraw()
+
+
 func _on_btn_down() -> void:
 	if disabled:
 		return
+	Haptics.tap()
 	if _press_tween and _press_tween.is_valid():
 		_press_tween.kill()
 	pivot_offset = size * 0.5
+	_press_depth = 1.0
+	queue_redraw()
 	_press_tween = create_tween()
-	_press_tween.tween_property(self, "scale", Vector2(0.90, 0.90), 0.06).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	_press_tween.tween_property(self, "scale", Vector2(0.88, 0.88), 0.06).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 
 
 func _on_btn_up() -> void:
 	if _press_tween and _press_tween.is_valid():
 		_press_tween.kill()
 	pivot_offset = size * 0.5
-	_press_tween = create_tween()
-	_press_tween.tween_property(self, "scale", Vector2.ONE, 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_press_depth = 0.0
+	queue_redraw()
+	_press_tween = create_tween().set_parallel(true)
+	_press_tween.tween_property(self, "scale", Vector2.ONE, 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	if not disabled:
+		if icon_kind == IconKind.RESTART:
+			rotation_degrees = -16.0
+			_press_tween.tween_property(self, "rotation_degrees", 0.0, 0.24).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		elif icon_kind == IconKind.UNDO:
+			rotation_degrees = 10.0
+			_press_tween.tween_property(self, "rotation_degrees", 0.0, 0.20).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 
 func _notification(what: int) -> void:
@@ -60,12 +80,17 @@ func _draw() -> void:
 	var r: float = minf(size.x, size.y) * 0.46
 
 	if circle_mode:
-		# Drop shadow
-		draw_circle(center + Vector2(0, 7.0), r, Color(0, 0, 0, 0.24))
+		# Soft hint readiness pulse halo
+		if icon_kind == IconKind.HINT and not disabled:
+			var pulse_a := 0.10 + 0.08 * sin(_pulse_t * 3.4)
+			draw_arc(center, r + 4.0 + 2.5 * sin(_pulse_t * 3.4), 0.0, TAU, 36, Color(1.0, 0.90, 0.55, pulse_a), 4.0, true)
+		# Drop shadow compresses cleanly when pressed
+		var sh_y: float = lerpf(7.0, 2.0, _press_depth)
+		draw_circle(center + Vector2(0, sh_y), r, Color(0, 0, 0, 0.24))
 		var bg: Color = _bg_disabled if disabled else _bg_normal
 		if not disabled and is_hovered():
 			bg = bg.darkened(0.06)
-		draw_circle(center, r, bg)
+		draw_circle(center + Vector2(0, _press_depth * 3.0), r, bg)
 	else:
 		# Subtle translucent pill circle behind top-bar icons for clear tap target & visibility
 		var top_bg := Color(0, 0, 0, 0.28 if is_hovered() else 0.18)
@@ -77,22 +102,23 @@ func _draw() -> void:
 	else:
 		fg = Color(1, 1, 1, 0.45 if disabled else 0.96)
 
+	var draw_c := center + (Vector2(0, _press_depth * 3.0) if circle_mode else Vector2.ZERO)
 	var stroke_scale: float = clampf(r / 76.0, 0.62, 1.15)
 	match icon_kind:
 		IconKind.GRID:
-			_draw_grid(center, r * 0.58, fg)
+			_draw_grid(draw_c, r * 0.58, fg)
 		IconKind.HINT:
-			_draw_lightbulb(center, r * 0.60, fg, stroke_scale)
+			_draw_lightbulb(draw_c, r * 0.60, fg, stroke_scale)
 		IconKind.UNDO:
-			_draw_undo(center, r * 0.48, fg, stroke_scale)
+			_draw_undo(draw_c, r * 0.48, fg, stroke_scale)
 		IconKind.RESTART:
-			_draw_restart(center, r * 0.52, fg, stroke_scale)
+			_draw_restart(draw_c, r * 0.52, fg, stroke_scale)
 		IconKind.SOUND_ON:
-			_draw_sound(center, r * 0.54, fg, true, stroke_scale)
+			_draw_sound(draw_c, r * 0.54, fg, true, stroke_scale)
 		IconKind.SOUND_OFF:
-			_draw_sound(center, r * 0.54, fg, false, stroke_scale)
+			_draw_sound(draw_c, r * 0.54, fg, false, stroke_scale)
 		IconKind.HELP:
-			_draw_help(center, r * 0.54, fg, stroke_scale)
+			_draw_help(draw_c, r * 0.54, fg, stroke_scale)
 
 
 func _draw_grid(c: Vector2, half: float, col: Color) -> void:

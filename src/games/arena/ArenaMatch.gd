@@ -755,13 +755,16 @@ func _execute_move(m: int, by_player: bool) -> void:
 		var chk_ksq := _rules.state.white_king_sq if _rules.state.turn == ChessConstants.WHITE else _rules.state.black_king_sq
 		_board_view.trigger_check_vfx(chk_ksq)
 		_sfx.play_check()
+		if by_player:
+			Haptics.check()
 	elif captured != ChessConstants.EMPTY:
 		_sfx.play_capture()
+		if by_player:
+			Haptics.capture()
 	else:
 		_sfx.play_move()
-
-	if SaveManager.sound_enabled and by_player:
-		Input.vibrate_handheld(14)
+		if by_player:
+			Haptics.move()
 
 	_update_turn_indicators()
 	if _rules.state.turn == _opp_color:
@@ -865,21 +868,27 @@ func _finish_match(outcome: String, reason: String) -> void:
 
 	if outcome == "win":
 		_sfx.play_win()
+		Haptics.victory()
 		_res_title_lbl.text = "Victory!"
 		_res_title_lbl.add_theme_color_override("font_color", Color("16a34a"))
 		if _rng.randf() < 0.7:
 			_show_bubble(true, "GG!")
 	elif outcome == "loss":
 		_sfx.play_fail()
+		Haptics.fail()
 		_res_title_lbl.text = "Defeat"
 		_res_title_lbl.add_theme_color_override("font_color", Color("b91c1c"))
 	else:
 		_sfx.play_hint(1)
+		Haptics.tap()
 		_res_title_lbl.text = "Draw"
 		_res_title_lbl.add_theme_color_override("font_color", Color("4b5563"))
 
 	_res_reason_lbl.text = "%s • vs %s" % [reason, str(_opponent.get("name", "Player"))]
 	_result_modal.visible = true
+	_result_modal.modulate.a = 0.0
+	var rtw := create_tween()
+	rtw.tween_property(_result_modal, "modulate:a", 1.0, 0.18)
 
 
 func _on_rematch_pressed() -> void:

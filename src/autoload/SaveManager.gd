@@ -12,6 +12,7 @@ var current_level: int = 1
 var completed_levels: Dictionary = {} # { "1": true, ... }
 var show_legal_dots: bool = true
 var sound_enabled: bool = true
+var haptics_enabled: bool = true
 var last_menu_theme_idx: int = -1
 var _session_menu_theme_idx: int = -1
 
@@ -64,6 +65,7 @@ func load_progress() -> void:
 	current_level = clampi(int(data.get("current_level", 1)), 1, highest_unlocked_level)
 	show_legal_dots = bool(data.get("show_legal_dots", true))
 	sound_enabled = bool(data.get("sound_enabled", true))
+	haptics_enabled = bool(data.get("haptics_enabled", true))
 	last_menu_theme_idx = int(data.get("last_menu_theme_idx", -1))
 
 	var games_raw: Variant = data.get("games", {})
@@ -132,6 +134,7 @@ func save_progress() -> void:
 		"completed_levels": comp_list,
 		"show_legal_dots": show_legal_dots,
 		"sound_enabled": sound_enabled,
+		"haptics_enabled": haptics_enabled,
 		"last_menu_theme_idx": last_menu_theme_idx,
 		"games": {
 			"chess_merge": {

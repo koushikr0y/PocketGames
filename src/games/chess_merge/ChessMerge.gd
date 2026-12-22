@@ -340,12 +340,13 @@ func _on_swipe_requested(dir: Vector2i) -> void:
 	var max_merged: int = int(res.get("max_merged_tier", 1))
 	if merges.is_empty():
 		_sfx.play_move()
-		if SaveManager.sound_enabled:
-			Input.vibrate_handheld(8)
+		Haptics.move()
 	else:
 		_sfx.play_merge(max_merged, combo_count)
-		if SaveManager.sound_enabled:
-			Input.vibrate_handheld(22 if max_merged >= 6 else 14)
+		if max_merged >= 6:
+			Haptics.victory()
+		else:
+			Haptics.capture()
 		_pop_score_pill()
 		for mg in merges:
 			_spawn_score_popup(int(mg.sq), "+%d" % int(mg.points), ChessMergeBoard.tier_glow_color(int(mg.new_tier)))
@@ -363,6 +364,7 @@ func _on_swipe_requested(dir: Vector2i) -> void:
 	if bool(res.get("game_over", false)):
 		await get_tree().create_timer(0.24).timeout
 		_slide_locked = false
+		Haptics.fail()
 		_enter_fail_state()
 		return
 
