@@ -1,8 +1,8 @@
 @warning_ignore("integer_division")
 extends Control
 
-## Live Arena 6x6 Match controller:
-## 1v1 Quick Chess with real chess clocks, board flip for Black,
+## Live Arena 8x8 Match controller:
+## 1v1 Standard Chess with 10-minute chess clocks, board flip for Black,
 ## quick-chat reactions, Draw offers, Resign confirm, in-place Rematch & New Opponent.
 
 const FONT_BLACK_PATH := "res://assets/fonts/Outfit-Black.ttf"
@@ -64,9 +64,9 @@ var _rules: ArenaChessRules
 var _player_color: int = ChessConstants.WHITE
 var _opp_color: int = ChessConstants.BLACK
 var _opponent: Dictionary = {}
-var _time_minutes: int = 3
-var _you_clock_sec: float = 180.0
-var _opp_clock_sec: float = 180.0
+var _time_minutes: int = 10
+var _you_clock_sec: float = 600.0
+var _opp_clock_sec: float = 600.0
 var _match_active: bool = true
 var _resign_armed: bool = false
 var _draw_cooldown: float = 0.0
@@ -144,11 +144,11 @@ func _load_match_config() -> void:
 	var cfg: Dictionary = SaveManager.arena_pending_match
 	if cfg.is_empty():
 		_player_color = ChessConstants.WHITE
-		_time_minutes = 3
+		_time_minutes = 10
 		_opponent = ArenaMatchEngine.generate_matched_opponent(SaveManager.arena_skill)
 	else:
 		_player_color = int(cfg.get("player_color", ChessConstants.WHITE))
-		_time_minutes = int(cfg.get("time_minutes", 3))
+		_time_minutes = int(cfg.get("time_minutes", 10))
 		var raw_opp: Variant = cfg.get("opponent", {})
 		_opponent = raw_opp.duplicate() if (raw_opp is Dictionary and not raw_opp.is_empty()) else ArenaMatchEngine.generate_matched_opponent(SaveManager.arena_skill)
 	_opp_color = 1 - _player_color
@@ -214,7 +214,7 @@ func _build_ui() -> void:
 	var opp_strip := _build_player_strip(true)
 	main_vbox.add_child(opp_strip)
 
-	# --- 3D 6x6 BOARD ---
+	# --- 3D 8x8 BOARD ---
 	var board_holder := Control.new()
 	board_holder.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	main_vbox.add_child(board_holder)
@@ -277,13 +277,13 @@ func _build_ui() -> void:
 
 	_help_popup = HowToPlayPopup.new()
 	_help_popup.set_rules(
-		"1v1 Quick Chess Rules",
+		"1v1 Live Chess Rules",
 		[
-			["1", "6×6 Quick Chess", "Checkmate your opponent or win on the clock before 3:00 runs out."],
+			["1", "8×8 Standard Chess", "Full 8×8 board with Bishops, Castling, En Passant, and a 10:00 clock per player."],
 			["2", "Pawn Promotion", "Reach the far back rank to promote into Queen, Rook, Bishop, or Knight."],
 			["3", "Live 1v1 Play", "Use Chat, Offer Draw, or Resign anytime during your match."],
 		],
-		"LIVE 6×6"
+		"LIVE 8×8"
 	)
 	add_child(_help_popup)
 

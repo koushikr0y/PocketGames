@@ -2,7 +2,7 @@
 class_name ArenaMatchEngine
 extends RefCounted
 
-## Rating-calibrated opponent profile generator & threaded 6x6 alpha-beta search engine.
+## Rating-calibrated opponent profile generator & threaded 8x8 alpha-beta search engine.
 
 const PLAYER_POOL: Array[Array] = [
 	["Aarav_IN", "IN", "3b82f6"],
@@ -23,23 +23,60 @@ const PLAYER_POOL: Array[Array] = [
 	["ZoeChess", "AU", "34d399"],
 ]
 
-# Positional bonus tables for 6x6 board (indexed as y*6 + x, from White perspective)
-const PST_CENTER_6X6: Array[int] = [
-	0,  4,  8,  8,  4,  0,
-	4, 14, 22, 22, 14,  4,
-	8, 22, 34, 34, 22,  8,
-	8, 22, 34, 34, 22,  8,
-	4, 14, 22, 22, 14,  4,
-	0,  4,  8,  8,  4,  0,
+# Standard 8x8 Positional Piece-Square Tables (indexed y*8 + x from White perspective)
+const PST_PAWN_8X8: Array[int] = [
+	 0,  0,  0,  0,  0,  0,  0,  0,
+	50, 50, 50, 50, 50, 50, 50, 50,
+	12, 16, 22, 30, 30, 22, 16, 12,
+	 5,  8, 14, 26, 26, 14,  8,  5,
+	 0,  2,  6, 20, 20,  6,  2,  0,
+	 4, -4, -6,  4,  4, -6, -4,  4,
+	 6, 10, 10,-20,-20, 10, 10,  6,
+	 0,  0,  0,  0,  0,  0,  0,  0,
 ]
 
-const PST_PAWN_WHITE_6X6: Array[int] = [
-	 0,  0,  0,  0,  0,  0,
-	55, 60, 65, 65, 60, 55,
-	24, 30, 38, 38, 30, 24,
-	 8, 12, 22, 22, 12,  8,
-	 0,  2,  6,  6,  2,  0,
-	 0,  0,  0,  0,  0,  0,
+const PST_KNIGHT_8X8: Array[int] = [
+	-30,-20,-15,-15,-15,-15,-20,-30,
+	-20, -4,  2,  4,  4,  2, -4,-20,
+	-15,  4, 14, 18, 18, 14,  4,-15,
+	-15,  6, 18, 24, 24, 18,  6,-15,
+	-15,  4, 18, 24, 24, 18,  4,-15,
+	-15,  6, 14, 16, 16, 14,  6,-15,
+	-20, -4,  2,  4,  4,  2, -4,-20,
+	-30,-20,-15,-15,-15,-15,-20,-30,
+]
+
+const PST_BISHOP_8X8: Array[int] = [
+	-16,-10,-10,-10,-10,-10,-10,-16,
+	-10,  4,  0,  4,  4,  0,  4,-10,
+	-10, 10, 12, 14, 14, 12, 10,-10,
+	-10,  4, 12, 16, 16, 12,  4,-10,
+	-10,  8,  8, 16, 16,  8,  8,-10,
+	-10, 12, 10, 12, 12, 10, 12,-10,
+	-10,  8,  0,  0,  0,  0,  8,-10,
+	-16,-10,-12,-10,-10,-12,-10,-16,
+]
+
+const PST_CENTER_8X8: Array[int] = [
+	-6, -2,  2,  4,  4,  2, -2, -6,
+	 2,  8, 10, 12, 12, 10,  8,  2,
+	-4,  4, 10, 14, 14, 10,  4, -4,
+	-4,  4, 12, 16, 16, 12,  4, -4,
+	-2,  4, 12, 16, 16, 12,  4, -2,
+	-4,  2,  8, 10, 10,  8,  2, -4,
+	 0,  4,  6,  8,  8,  6,  4,  0,
+	-6, -2,  2,  6,  6,  2, -2, -6,
+]
+
+const PST_KING_MID_8X8: Array[int] = [
+	-30,-40,-40,-50,-50,-40,-40,-30,
+	-30,-40,-40,-50,-50,-40,-40,-30,
+	-30,-40,-40,-50,-50,-40,-40,-30,
+	-30,-40,-40,-50,-50,-40,-40,-30,
+	-20,-30,-30,-40,-40,-30,-30,-20,
+	-10,-20,-20,-20,-20,-20,-20,-10,
+	 14, 14, -2,-10,-10, -2, 14, 14,
+	 18, 26, 12, -8, -4, 12, 28, 18,
 ]
 
 
@@ -77,19 +114,40 @@ static func pick_move(state: ChessState, target_rating: int, time_left_sec: floa
 		return {"move": int(legal[0]), "think_sec": 0.65, "score": 0}
 
 	var work := state.clone()
-	var depth: int = 3 if (target_rating >= 1020 and time_left_sec > 18.0) else 2
-	if time_left_sec < 8.0:
-		depth = 2
+	var max_depth: int = 3 if (target_rating >= 1020 and time_left_sec > 20.0) else 2
+	if time_left_sec < 10.0:
+		max_depth = 2
 
-	var scored: Array[Dictionary] = []
+	var budget := {
+		"deadline_ms": Time.get_ticks_msec() + (1350 if max_depth >= 3 else 650),
+		"nodes": 0,
+		"aborted": false,
+	}
+
 	var ordered := _order_moves(work, legal)
-	for m in ordered:
-		var u := work.apply_move(m)
-		var val: int = -_negamax(work, depth - 1, -999999, 999999)
-		work.undo_move(m, u)
-		scored.append({"move": m, "score": val})
+	var best_completed: Array[Dictionary] = []
+	for d in range(1, max_depth + 1):
+		var scored: Array[Dictionary] = []
+		budget["aborted"] = false
+		for m in ordered:
+			var u := work.apply_move(m)
+			var val: int = -_negamax(work, d - 1, -999999, 999999, budget)
+			work.undo_move(m, u)
+			if bool(budget["aborted"]):
+				break
+			scored.append({"move": m, "score": val})
+		if bool(budget["aborted"]) and not best_completed.is_empty():
+			break
+		if not scored.is_empty():
+			scored.sort_custom(func(a, b): return int(a["score"]) > int(b["score"]))
+			best_completed = scored
+			# Reorder root moves by best scores for deeper iteration pruning
+			var next_order: Array[int] = []
+			for item in scored:
+				next_order.append(int(item["move"]))
+			ordered = next_order
 
-	scored.sort_custom(func(a, b): return int(a["score"]) > int(b["score"]))
+	var scored: Array[Dictionary] = best_completed if not best_completed.is_empty() else [{"move": int(ordered[0]), "score": 0}]
 
 	var chosen: Dictionary = scored[0]
 	var rng := RandomNumberGenerator.new()
@@ -138,21 +196,28 @@ static func should_resign(state: ChessState, engine_color: int, move_count: int)
 	return eval_for_engine <= -950
 
 
-static func _negamax(state: ChessState, depth: int, alpha: int, beta: int) -> int:
+static func _negamax(state: ChessState, depth: int, alpha: int, beta: int, budget: Dictionary) -> int:
+	budget["nodes"] = int(budget["nodes"]) + 1
+	if (int(budget["nodes"]) & 255) == 0 and Time.get_ticks_msec() >= int(budget["deadline_ms"]):
+		budget["aborted"] = true
+		return 0
+
 	var legal := state.generate_legal_moves()
 	if legal.is_empty():
 		if state.is_in_check(state.turn):
 			return -50000 - depth * 10
 		return 0
 	if depth <= 0:
-		return _quiescence(state, alpha, beta, 2)
+		return _quiescence(state, alpha, beta, 2, budget)
 
 	var best: int = -999999
 	var ordered := _order_moves(state, legal)
 	for m in ordered:
 		var u := state.apply_move(m)
-		var val: int = -_negamax(state, depth - 1, -beta, -alpha)
+		var val: int = -_negamax(state, depth - 1, -beta, -alpha, budget)
 		state.undo_move(m, u)
+		if bool(budget["aborted"]):
+			return 0
 		if val > best:
 			best = val
 		if val > alpha:
@@ -162,7 +227,11 @@ static func _negamax(state: ChessState, depth: int, alpha: int, beta: int) -> in
 	return best
 
 
-static func _quiescence(state: ChessState, alpha: int, beta: int, qdepth: int) -> int:
+static func _quiescence(state: ChessState, alpha: int, beta: int, qdepth: int, budget: Dictionary) -> int:
+	budget["nodes"] = int(budget["nodes"]) + 1
+	if (int(budget["nodes"]) & 255) == 0 and Time.get_ticks_msec() >= int(budget["deadline_ms"]):
+		budget["aborted"] = true
+		return alpha
 	var stand_pat: int = evaluate_static(state)
 	if qdepth <= 0:
 		return stand_pat
@@ -182,8 +251,10 @@ static func _quiescence(state: ChessState, alpha: int, beta: int, qdepth: int) -
 	var ordered := _order_moves(state, caps)
 	for m in ordered:
 		var u := state.apply_move(m)
-		var score: int = -_quiescence(state, -beta, -alpha, qdepth - 1)
+		var score: int = -_quiescence(state, -beta, -alpha, qdepth - 1, budget)
 		state.undo_move(m, u)
+		if bool(budget["aborted"]):
+			return alpha
 		if score >= beta:
 			return beta
 		if score > alpha:
@@ -191,8 +262,17 @@ static func _quiescence(state: ChessState, alpha: int, beta: int, qdepth: int) -
 	return alpha
 
 
+static func _pst_index_white(sq: int, w: int, h: int, col: int) -> int:
+	var x: int = sq % w
+	var y: int = sq / w
+	var wy: int = y if col == ChessConstants.WHITE else (h - 1 - y)
+	var sx: int = clampi((x * 8) / maxi(1, w), 0, 7) if w != 8 else x
+	var sy: int = clampi((wy * 8) / maxi(1, h), 0, 7) if h != 8 else wy
+	return sy * 8 + sx
+
+
 static func evaluate_static(state: ChessState) -> int:
-	## Static material + 6x6 positional evaluation relative to state.turn.
+	## Static material + 8x8 positional evaluation relative to state.turn.
 	var score_white: int = 0
 	var total: int = state.width * state.height
 	for sq in range(total):
@@ -202,11 +282,18 @@ static func evaluate_static(state: ChessState) -> int:
 		var col := ChessConstants.piece_color(p)
 		var ptype := p & 7
 		var val: int = ChessConstants.PIECE_VALUES[ptype]
-		var pos_sq: int = sq if col == ChessConstants.WHITE else ((state.height - 1 - (sq / state.width)) * state.width + (sq % state.width))
-		if ptype == ChessConstants.TYPE_PAWN:
-			val += PST_PAWN_WHITE_6X6[pos_sq]
-		elif ptype != ChessConstants.TYPE_KING:
-			val += PST_CENTER_6X6[pos_sq]
+		var pidx: int = _pst_index_white(sq, state.width, state.height, col)
+		match ptype:
+			ChessConstants.TYPE_PAWN:
+				val += PST_PAWN_8X8[pidx]
+			ChessConstants.TYPE_KNIGHT:
+				val += PST_KNIGHT_8X8[pidx]
+			ChessConstants.TYPE_BISHOP:
+				val += PST_BISHOP_8X8[pidx]
+			ChessConstants.TYPE_KING:
+				val += PST_KING_MID_8X8[pidx]
+			_:
+				val += PST_CENTER_8X8[pidx]
 		if col == ChessConstants.WHITE:
 			score_white += val
 		else:
@@ -217,16 +304,20 @@ static func evaluate_static(state: ChessState) -> int:
 static func _order_moves(state: ChessState, legal: PackedInt32Array) -> Array[int]:
 	var pairs: Array[Array] = []
 	for m in legal:
+		var from_sq := ChessConstants.move_from(m)
 		var to_sq := ChessConstants.move_to(m)
+		var mover := state.board[from_sq]
 		var cap := state.board[to_sq]
 		var promo := ChessConstants.move_promo(m)
 		var key: int = 0
 		if cap != ChessConstants.EMPTY:
-			var mover := state.board[ChessConstants.move_from(m)]
 			key += 10000 + ChessConstants.piece_value(cap) * 10 - ChessConstants.piece_value(mover)
 		if promo != ChessConstants.TYPE_NONE:
 			key += 9000 + ChessConstants.PIECE_VALUES[promo]
-		key += PST_CENTER_6X6[to_sq]
+		if (mover & 7) == ChessConstants.TYPE_KING and abs((to_sq % state.width) - (from_sq % state.width)) == 2:
+			key += 350
+		var pidx: int = _pst_index_white(to_sq, state.width, state.height, state.turn)
+		key += PST_CENTER_8X8[pidx]
 		pairs.append([key, int(m)])
 	pairs.sort_custom(func(a, b): return int(a[0]) > int(b[0]))
 	var out: Array[int] = []

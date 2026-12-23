@@ -76,9 +76,11 @@ const THEME_COLORS: Array[Color] = [
 
 ## Zobrist keys (initialized lazily once).
 static var _zobrist_initialized: bool = false
-static var zobrist_pieces: Array = [] # [36][15]
+static var zobrist_pieces: Array = [] # [64][15]
 static var zobrist_turn: int = 0
 static var zobrist_mask: int = 0
+static var zobrist_castling: Array[int] = [] # [16]
+static var zobrist_ep_file: Array[int] = [] # [8]
 
 
 static func ensure_zobrist() -> void:
@@ -87,8 +89,8 @@ static func ensure_zobrist() -> void:
 	_zobrist_initialized = true
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 0x504F434B # "POCK"
-	zobrist_pieces.resize(36)
-	for sq in range(36):
+	zobrist_pieces.resize(64)
+	for sq in range(64):
 		var row: Array[int] = []
 		row.resize(15)
 		for p in range(15):
@@ -96,6 +98,12 @@ static func ensure_zobrist() -> void:
 		zobrist_pieces[sq] = row
 	zobrist_turn = (rng.randi() << 32) ^ rng.randi()
 	zobrist_mask = (rng.randi() << 32) ^ rng.randi()
+	zobrist_castling.resize(16)
+	for cr in range(16):
+		zobrist_castling[cr] = (rng.randi() << 32) ^ rng.randi()
+	zobrist_ep_file.resize(8)
+	for f in range(8):
+		zobrist_ep_file[f] = (rng.randi() << 32) ^ rng.randi()
 
 
 static func make_piece(color: int, ptype: int) -> int:

@@ -2,8 +2,9 @@
 class_name ChessState
 extends RefCounted
 
-## Compact chess position supporting 4x4 to 6x6 boards, irregular cutout masks,
-## optional White King (Pocket Chess style), and fast in-place make/unmake for search.
+## Compact chess position supporting 4x4 to 8x8 boards, irregular cutout masks,
+## optional White King (Pocket Chess style), optional full FIDE castling/en-passant rules,
+## and fast in-place make/unmake for search.
 
 var width: int = 5
 var height: int = 5
@@ -13,28 +14,34 @@ var white_king_sq: int = -1
 var black_king_sq: int = -1
 var turn: int = ChessConstants.WHITE
 var zobrist_hash: int = 0
+var standard_rules: bool = false
+var castling_rights: int = 0 # Bitmask: 1=WK, 2=WQ, 4=BK, 8=BQ
+var en_passant_sq: int = -1
 
 
-func _init(w: int = 5, h: int = 5, mask: int = -1) -> void:
+func _init(w: int = 5, h: int = 5, mask: int = -1, p_standard_rules: bool = false) -> void:
 	ChessConstants.ensure_zobrist()
-	width = clampi(w, 4, 6)
-	height = clampi(h, 4, 6)
+	width = clampi(w, 4, 8)
+	height = clampi(h, 4, 8)
+	standard_rules = p_standard_rules
 	var total: int = width * height
 	if mask < 0:
-		valid_mask = (1 << total) - 1
+		valid_mask = -1 if total >= 64 else ((1 << total) - 1)
 	else:
-		valid_mask = mask & ((1 << total) - 1)
+		valid_mask = mask if total >= 64 else (mask & ((1 << total) - 1))
 	board.resize(total)
 	board.fill(ChessConstants.EMPTY)
 	recompute_metadata()
 
 
 func clone() -> ChessState:
-	var copy := ChessState.new(width, height, valid_mask)
+	var copy := ChessState.new(width, height, valid_mask, standard_rules)
 	copy.board = board.duplicate()
 	copy.white_king_sq = white_king_sq
 	copy.black_king_sq = black_king_sq
 	copy.turn = turn
+	copy.castling_rights = castling_rights
+	copy.en_passant_sq = en_passant_sq
 	copy.zobrist_hash = zobrist_hash
 	return copy
 
@@ -54,12 +61,16 @@ func sq_y(sq: int) -> int:
 func is_xy_valid(x: int, y: int) -> bool:
 	if x < 0 or x >= width or y < 0 or y >= height:
 		return false
+	if valid_mask == -1:
+		return true
 	return ((valid_mask >> (y * width + x)) & 1) == 1
 
 
 func is_sq_valid(sq: int) -> bool:
 	if sq < 0 or sq >= width * height:
 		return false
+	if valid_mask == -1:
+		return true
 	return ((valid_mask >> sq) & 1) == 1
 
 
@@ -103,6 +114,10 @@ func recompute_metadata() -> void:
 				black_king_sq = sq
 	if turn == ChessConstants.BLACK:
 		zobrist_hash ^= ChessConstants.zobrist_turn
+	if standard_rules:
+		zobrist_hash ^= ChessConstants.zobrist_castling[castling_rights & 15]
+		if en_passant_sq >= 0:
+			zobrist_hash ^= ChessConstants.zobrist_ep_file[(en_passant_sq % width) & 7]
 
 
 func is_square_attacked(sq: int, by_color: int) -> bool:
@@ -179,19 +194,45 @@ func apply_move(m: int) -> int:
 
 	var moving_piece: int = board[from_sq]
 	var captured: int = board[to_sq]
-	var undo_info: int = (captured & 15) | ((white_king_sq + 1) << 4) | ((black_king_sq + 1) << 10)
+	var old_cr: int = castling_rights
+	var old_ep: int = en_passant_sq
+	var was_ep: int = 0
+
+	if standard_rules:
+		zobrist_hash ^= ChessConstants.zobrist_castling[old_cr & 15]
+		if old_ep >= 0:
+			zobrist_hash ^= ChessConstants.zobrist_ep_file[(old_ep % width) & 7]
 
 	# Clear from_sq
 	zobrist_hash ^= ChessConstants.zobrist_pieces[from_sq][moving_piece]
 	board[from_sq] = ChessConstants.EMPTY
 
-	# Remove captured piece if any
+	var prev_wk: int = white_king_sq
+	var prev_bk: int = black_king_sq
+
+	# Remove captured piece if any (including En Passant)
 	if captured != ChessConstants.EMPTY:
 		zobrist_hash ^= ChessConstants.zobrist_pieces[to_sq][captured]
 		if captured == ChessConstants.W_KING:
 			white_king_sq = -1
 		elif captured == ChessConstants.B_KING:
 			black_king_sq = -1
+	elif standard_rules and (moving_piece & 7) == ChessConstants.TYPE_PAWN and to_sq == old_ep and old_ep >= 0:
+		var ep_cap_sq: int = (from_sq / width) * width + (to_sq % width)
+		var ep_cap: int = board[ep_cap_sq]
+		if ep_cap != ChessConstants.EMPTY:
+			zobrist_hash ^= ChessConstants.zobrist_pieces[ep_cap_sq][ep_cap]
+			board[ep_cap_sq] = ChessConstants.EMPTY
+			was_ep = 1
+
+	var undo_info: int = (
+		(captured & 15)
+		| ((prev_wk + 1) << 4)
+		| ((prev_bk + 1) << 11)
+		| ((old_cr & 15) << 18)
+		| ((old_ep + 1) << 22)
+		| (was_ep << 29)
+	)
 
 	# Place moving (or promoted) piece
 	var final_piece: int = moving_piece
@@ -205,6 +246,50 @@ func apply_move(m: int) -> int:
 	elif final_piece == ChessConstants.B_KING:
 		black_king_sq = to_sq
 
+	if standard_rules:
+		# Handle Castling rook transfer (8x8)
+		if (moving_piece & 7) == ChessConstants.TYPE_KING and abs((to_sq % width) - (from_sq % width)) == 2:
+			var r_from: int = -1
+			var r_to: int = -1
+			if to_sq == 62:
+				r_from = 63; r_to = 61
+			elif to_sq == 58:
+				r_from = 56; r_to = 59
+			elif to_sq == 6:
+				r_from = 7; r_to = 5
+			elif to_sq == 2:
+				r_from = 0; r_to = 3
+			if r_from >= 0:
+				var rook_p: int = board[r_from]
+				board[r_from] = ChessConstants.EMPTY
+				board[r_to] = rook_p
+				zobrist_hash ^= ChessConstants.zobrist_pieces[r_from][rook_p]
+				zobrist_hash ^= ChessConstants.zobrist_pieces[r_to][rook_p]
+
+		# En passant target square on double pawn push
+		if (moving_piece & 7) == ChessConstants.TYPE_PAWN and abs((to_sq / width) - (from_sq / width)) == 2:
+			en_passant_sq = (from_sq + to_sq) / 2
+		else:
+			en_passant_sq = -1
+
+		# Update castling rights
+		if from_sq == 60 or to_sq == 60:
+			castling_rights &= ~3
+		if from_sq == 4 or to_sq == 4:
+			castling_rights &= ~12
+		if from_sq == 63 or to_sq == 63:
+			castling_rights &= ~1
+		if from_sq == 56 or to_sq == 56:
+			castling_rights &= ~2
+		if from_sq == 7 or to_sq == 7:
+			castling_rights &= ~4
+		if from_sq == 0 or to_sq == 0:
+			castling_rights &= ~8
+
+		zobrist_hash ^= ChessConstants.zobrist_castling[castling_rights & 15]
+		if en_passant_sq >= 0:
+			zobrist_hash ^= ChessConstants.zobrist_ep_file[(en_passant_sq % width) & 7]
+
 	turn = 1 - turn
 	zobrist_hash ^= ChessConstants.zobrist_turn
 	return undo_info
@@ -214,6 +299,11 @@ func undo_move(m: int, undo_info: int) -> void:
 	var from_sq: int = m & 63
 	var to_sq: int = (m >> 6) & 63
 	var promo: int = (m >> 12) & 7
+
+	if standard_rules:
+		zobrist_hash ^= ChessConstants.zobrist_castling[castling_rights & 15]
+		if en_passant_sq >= 0:
+			zobrist_hash ^= ChessConstants.zobrist_ep_file[(en_passant_sq % width) & 7]
 
 	turn = 1 - turn
 	zobrist_hash ^= ChessConstants.zobrist_turn
@@ -233,8 +323,39 @@ func undo_move(m: int, undo_info: int) -> void:
 	if captured != ChessConstants.EMPTY:
 		zobrist_hash ^= ChessConstants.zobrist_pieces[to_sq][captured]
 
-	white_king_sq = ((undo_info >> 4) & 63) - 1
-	black_king_sq = ((undo_info >> 10) & 63) - 1
+	var was_ep: int = (undo_info >> 29) & 1
+	if standard_rules:
+		if was_ep == 1:
+			var ep_cap_sq: int = (from_sq / width) * width + (to_sq % width)
+			var ep_pawn: int = ChessConstants.make_piece(1 - turn, ChessConstants.TYPE_PAWN)
+			board[ep_cap_sq] = ep_pawn
+			zobrist_hash ^= ChessConstants.zobrist_pieces[ep_cap_sq][ep_pawn]
+		if (original_piece & 7) == ChessConstants.TYPE_KING and abs((to_sq % width) - (from_sq % width)) == 2:
+			var r_from: int = -1
+			var r_to: int = -1
+			if to_sq == 62:
+				r_from = 63; r_to = 61
+			elif to_sq == 58:
+				r_from = 56; r_to = 59
+			elif to_sq == 6:
+				r_from = 7; r_to = 5
+			elif to_sq == 2:
+				r_from = 0; r_to = 3
+			if r_from >= 0:
+				var rook_p: int = board[r_to]
+				board[r_to] = ChessConstants.EMPTY
+				board[r_from] = rook_p
+				zobrist_hash ^= ChessConstants.zobrist_pieces[r_to][rook_p]
+				zobrist_hash ^= ChessConstants.zobrist_pieces[r_from][rook_p]
+
+		castling_rights = (undo_info >> 18) & 15
+		en_passant_sq = ((undo_info >> 22) & 127) - 1
+		zobrist_hash ^= ChessConstants.zobrist_castling[castling_rights & 15]
+		if en_passant_sq >= 0:
+			zobrist_hash ^= ChessConstants.zobrist_ep_file[(en_passant_sq % width) & 7]
+
+	white_king_sq = ((undo_info >> 4) & 127) - 1
+	black_king_sq = ((undo_info >> 11) & 127) - 1
 
 
 func generate_pseudo_legal_moves() -> PackedInt32Array:
@@ -266,13 +387,21 @@ func generate_pseudo_legal_moves() -> PackedInt32Array:
 							moves.append(ChessConstants.pack_move(sq, fsq, ChessConstants.TYPE_KNIGHT))
 						else:
 							moves.append(ChessConstants.pack_move(sq, fsq))
-				# Captures
+							if standard_rules:
+								var start_rank: int = (height - 2) if us == ChessConstants.WHITE else 1
+								if y == start_rank:
+									var d_ny: int = y + pawn_dir * 2
+									if is_xy_valid(x, d_ny):
+										var dsq: int = d_ny * width + x
+										if board[dsq] == ChessConstants.EMPTY:
+											moves.append(ChessConstants.pack_move(sq, dsq))
+				# Captures & En Passant
 				for dx in [-1, 1]:
 					var cx: int = x + dx
 					if is_xy_valid(cx, ny):
 						var csq: int = ny * width + cx
 						var target: int = board[csq]
-						if target != ChessConstants.EMPTY and ChessConstants.piece_color(target) != us:
+						if (target != ChessConstants.EMPTY and ChessConstants.piece_color(target) != us) or (standard_rules and csq == en_passant_sq and en_passant_sq >= 0 and target == ChessConstants.EMPTY):
 							if ny == promo_rank:
 								moves.append(ChessConstants.pack_move(sq, csq, ChessConstants.TYPE_QUEEN))
 								moves.append(ChessConstants.pack_move(sq, csq, ChessConstants.TYPE_ROOK))
@@ -309,6 +438,17 @@ func generate_pseudo_legal_moves() -> PackedInt32Array:
 						var target: int = board[tsq]
 						if target == ChessConstants.EMPTY or ChessConstants.piece_color(target) != us:
 							moves.append(ChessConstants.pack_move(sq, tsq))
+				if standard_rules and width == 8 and height == 8:
+					if us == ChessConstants.WHITE and sq == 60 and (castling_rights & 3) != 0 and not is_square_attacked(60, ChessConstants.BLACK):
+						if (castling_rights & 1) != 0 and board[61] == ChessConstants.EMPTY and board[62] == ChessConstants.EMPTY and board[63] == ChessConstants.W_ROOK and not is_square_attacked(61, ChessConstants.BLACK):
+							moves.append(ChessConstants.pack_move(60, 62))
+						if (castling_rights & 2) != 0 and board[59] == ChessConstants.EMPTY and board[58] == ChessConstants.EMPTY and board[57] == ChessConstants.EMPTY and board[56] == ChessConstants.W_ROOK and not is_square_attacked(59, ChessConstants.BLACK):
+							moves.append(ChessConstants.pack_move(60, 58))
+					elif us == ChessConstants.BLACK and sq == 4 and (castling_rights & 12) != 0 and not is_square_attacked(4, ChessConstants.WHITE):
+						if (castling_rights & 4) != 0 and board[5] == ChessConstants.EMPTY and board[6] == ChessConstants.EMPTY and board[7] == ChessConstants.B_ROOK and not is_square_attacked(5, ChessConstants.WHITE):
+							moves.append(ChessConstants.pack_move(4, 6))
+						if (castling_rights & 8) != 0 and board[3] == ChessConstants.EMPTY and board[2] == ChessConstants.EMPTY and board[1] == ChessConstants.EMPTY and board[0] == ChessConstants.B_ROOK and not is_square_attacked(3, ChessConstants.WHITE):
+							moves.append(ChessConstants.pack_move(4, 2))
 
 	return moves
 
@@ -365,18 +505,26 @@ func serialize() -> Dictionary:
 	for sq in range(width * height):
 		if board[sq] != ChessConstants.EMPTY:
 			pieces_list.append([sq, int(board[sq])])
-	return {
+	var out := {
 		"w": width,
 		"h": height,
 		"mask": valid_mask,
 		"turn": turn,
 		"pieces": pieces_list,
 	}
+	if standard_rules:
+		out["std"] = true
+		out["cr"] = castling_rights
+		out["ep"] = en_passant_sq
+	return out
 
 
 static func deserialize(data: Dictionary) -> ChessState:
-	var st := ChessState.new(int(data.get("w", 5)), int(data.get("h", 5)), int(data.get("mask", -1)))
+	var is_std := bool(data.get("std", false))
+	var st := ChessState.new(int(data.get("w", 5)), int(data.get("h", 5)), int(data.get("mask", -1)), is_std)
 	st.turn = int(data.get("turn", ChessConstants.WHITE))
+	st.castling_rights = int(data.get("cr", 0))
+	st.en_passant_sq = int(data.get("ep", -1))
 	for item in data.get("pieces", []):
 		if item is Array and item.size() >= 2:
 			st.board[int(item[0])] = int(item[1])

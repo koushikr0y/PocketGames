@@ -2,12 +2,12 @@
 class_name ArenaBoardView
 extends Control
 
-## 3D 6x6 Arena board renderer supporting White & flipped Black perspectives,
-## legal dot/ring overlays, last-move trail, check/mate VFX, and PieceNode hops.
+## 3D 8x8 Arena board renderer supporting White & flipped Black perspectives,
+## legal dot/ring overlays, last-move trail, castling/en-passant, check/mate VFX, and PieceNode hops.
 
 signal move_attempted(from_sq: int, to_sq: int)
 
-const SIZE_N: int = 6
+const SIZE_N: int = 8
 
 var state: ChessState = null
 var player_color: int = ChessConstants.WHITE
@@ -112,6 +112,7 @@ func play_visual_move(m: int, new_state: ChessState) -> void:
 	var from_sq: int = ChessConstants.move_from(m)
 	var to_sq: int = ChessConstants.move_to(m)
 	var promo: int = ChessConstants.move_promo(m)
+	var prev_state := state
 	state = new_state
 	_selected_sq = -1
 	_last_from_sq = from_sq
@@ -125,6 +126,16 @@ func play_visual_move(m: int, new_state: ChessState) -> void:
 		if is_instance_valid(cap_node):
 			cap_node.play_captured_pop()
 		trigger_shake(0.03, 0.12)
+	elif prev_state != null and (new_state.board[to_sq] & 7) == ChessConstants.TYPE_PAWN and (to_sq % SIZE_N) != (from_sq % SIZE_N):
+		# En Passant pawn capture removes enemy pawn beside from_sq
+		var ep_cap_sq: int = (from_sq / SIZE_N) * SIZE_N + (to_sq % SIZE_N)
+		if _piece_nodes.has(ep_cap_sq):
+			var ep_node: PieceNode = _piece_nodes[ep_cap_sq]
+			_piece_nodes.erase(ep_cap_sq)
+			if is_instance_valid(ep_node):
+				ep_node.play_captured_pop()
+			is_capture = true
+			trigger_shake(0.03, 0.12)
 
 	if _piece_nodes.has(from_sq):
 		var pnode: PieceNode = _piece_nodes[from_sq]
@@ -139,6 +150,27 @@ func play_visual_move(m: int, new_state: ChessState) -> void:
 		var arc_h: float = 0.34 if is_knight else (0.26 if is_capture else 0.18)
 		var cam_b: Basis = _camera.global_transform.basis if _camera != null and _camera.is_inside_tree() else Basis.IDENTITY
 		pnode.move_to_world(_sq_to_world(to_sq, Board3DAssets.TILE_TOP_Y), 0.22, arc_h, cam_b, is_capture)
+
+		# Castling: slide paired rook simultaneously
+		if (new_state.board[to_sq] & 7) == ChessConstants.TYPE_KING and abs((to_sq % SIZE_N) - (from_sq % SIZE_N)) == 2:
+			var r_from: int = -1
+			var r_to: int = -1
+			if to_sq == 62:
+				r_from = 63; r_to = 61
+			elif to_sq == 58:
+				r_from = 56; r_to = 59
+			elif to_sq == 6:
+				r_from = 7; r_to = 5
+			elif to_sq == 2:
+				r_from = 0; r_to = 3
+			if r_from >= 0 and _piece_nodes.has(r_from):
+				var rnode: PieceNode = _piece_nodes[r_from]
+				_piece_nodes.erase(r_from)
+				_piece_nodes[r_to] = rnode
+				var r_vrow: int = _visual_row(r_to)
+				rnode.square = r_to
+				rnode.set_row_priority(r_vrow)
+				rnode.move_to_world(_sq_to_world(r_to, Board3DAssets.TILE_TOP_Y), 0.22, 0.16, cam_b, false)
 	else:
 		_rebuild_pieces()
 
@@ -184,10 +216,12 @@ func refresh_overlays() -> void:
 
 	if _selected_sq >= 0:
 		_add_overlay_quad(_selected_sq, Vector2(0.96, 0.96), Board3DAssets.TILE_TOP_Y + 0.005, _textures["square_glow"], Color(1.0, 0.84, 0.24, 0.84), 3)
+		var sel_is_pawn: bool = (state.board[_selected_sq] & 7) == ChessConstants.TYPE_PAWN
 		for m in _legal_moves:
 			if ChessConstants.move_from(m) == _selected_sq:
 				var tsq := ChessConstants.move_to(m)
-				if state.board[tsq] != ChessConstants.EMPTY:
+				var is_cap_sq: bool = state.board[tsq] != ChessConstants.EMPTY or (state.standard_rules and sel_is_pawn and tsq == state.en_passant_sq and state.en_passant_sq >= 0)
+				if is_cap_sq:
 					_add_overlay_quad(tsq, Vector2(0.90, 0.90), Board3DAssets.TILE_TOP_Y + 0.006, _textures["ring"], Color(0.16, 0.85, 0.45, 0.92), 4)
 				else:
 					_add_overlay_quad(tsq, Vector2(0.36, 0.36), Board3DAssets.TILE_TOP_Y + 0.006, _textures["disc"], Color(0.14, 0.18, 0.22, 0.42), 4)

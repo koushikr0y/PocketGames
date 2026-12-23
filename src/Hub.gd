@@ -16,16 +16,24 @@ var _font_medium: Font
 
 var _root_margin: MarginContainer
 var _sfx: SoundFX
+var _cloud_btn: CircleIconButton
 var _sound_btn: CircleIconButton
+var _cloud_popup: CloudSavePopup
 
 var _top_bar: Control
 var _mascot_btn: Button
 var _title_box: Control
 var _hero_wrap: Control
+var _hero_lv_lbl: Label
+var _hero_play_lbl: Label
 var _arena_banner: Control
 var _play_holder: Control
 var _play_btn: Button
 var _more_wrap: Control
+var _cm_sub_lbl: Label
+var _kt_sub_lbl: Label
+var _mc_sub_lbl: Label
+var _ks_sub_lbl: Label
 var _footer_pill: Control
 
 var _float_queen: TextureRect
@@ -65,6 +73,9 @@ class PlayTriangleIcon extends Control:
 func _ready() -> void:
 	_init_fonts()
 	_build_ui()
+	_refresh_cloud_badge()
+	SaveManager.progression_changed.connect(_refresh_progression_labels)
+	SaveManager.cloud_status_changed.connect(_on_cloud_status_changed)
 	resized.connect(_apply_safe_area_margins)
 	call_deferred("_apply_safe_area_margins")
 	call_deferred("_play_entrance_animation")
@@ -192,6 +203,10 @@ void fragment() {
 	_mm_overlay.match_ready.connect(_on_arena_match_ready)
 	add_child(_mm_overlay)
 
+	# --- CLOUD SAVE MODAL ---
+	_cloud_popup = CloudSavePopup.new()
+	add_child(_cloud_popup)
+
 
 func _build_top_bar(theme_col: Color) -> Control:
 	var row := HBoxContainer.new()
@@ -253,10 +268,17 @@ func _build_top_bar(theme_col: Color) -> Control:
 	sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(sp)
 
-	# Top-right white circular Sound button
+	# Top-right white circular Cloud Save & Sound buttons
 	var right_pills := HBoxContainer.new()
 	right_pills.add_theme_constant_override("separation", 18)
 	row.add_child(right_pills)
+
+	_cloud_btn = CircleIconButton.new()
+	_cloud_btn.custom_minimum_size = Vector2(114, 114)
+	_cloud_btn.icon_kind = CircleIconButton.IconKind.CLOUD
+	_cloud_btn.circle_mode = true
+	_cloud_btn.pressed.connect(_open_cloud_save)
+	right_pills.add_child(_cloud_btn)
 
 	_sound_btn = CircleIconButton.new()
 	_sound_btn.custom_minimum_size = Vector2(114, 114)
@@ -389,6 +411,7 @@ void fragment() {
 	lv_lbl.add_theme_color_override("font_color", Color("6e5226"))
 	_apply_font(lv_lbl, _font_bold)
 	lv_pill.add_child(lv_lbl)
+	_hero_lv_lbl = lv_lbl
 
 	var game_lbl := Label.new()
 	game_lbl.text = "Royal Mate"
@@ -533,6 +556,7 @@ void fragment() {
 	play_lbl.add_theme_color_override("font_color", Color.WHITE)
 	_apply_font(play_lbl, _font_bold)
 	play_hbox.add_child(play_lbl)
+	_hero_play_lbl = play_lbl
 
 	_play_btn.resized.connect(func(): _play_btn.pivot_offset = _play_btn.size * 0.5)
 	_play_btn.button_down.connect(func():
@@ -697,7 +721,7 @@ func _build_arena_banner() -> Control:
 	_live_dot = live_dot
 
 	var live_lbl := Label.new()
-	live_lbl.text = "LIVE • 3 MIN BLITZ"
+	live_lbl.text = "LIVE • 10 MIN RAPID"
 	live_lbl.add_theme_font_size_override("font_size", 20)
 	live_lbl.add_theme_color_override("font_color", Color("6ee7b7"))
 	_apply_font(live_lbl, _font_bold)
@@ -795,25 +819,33 @@ func _build_more_games_section() -> Control:
 	wrap.add_child(grid)
 
 	var cm_sub: String = ("Best: %d" % SaveManager.chess_merge_best_score) if SaveManager.chess_merge_best_score > 0 else "2048 Piece Climb"
-	grid.add_child(_build_game_tile_card(
+	var cm_card := _build_game_tile_card(
 		"Chess Merge", cm_sub, "PLAY", TabletopUITheme.OBSIDIAN_FACE, Color.WHITE,
 		Color("f4e4bc"), ChessConstants.W_KNIGHT, _on_play_chess_merge
-	))
+	)
+	_cm_sub_lbl = cm_card.get_meta("sub_label") as Label
+	grid.add_child(cm_card)
 	var kt_sub: String = ("Level %d" % SaveManager.knights_tour_highest_level) if SaveManager.knights_tour_highest_level > 1 else "Path Brain Puzzle"
-	grid.add_child(_build_game_tile_card(
+	var kt_card := _build_game_tile_card(
 		"Knight's Tour", kt_sub, "PLAY", TabletopUITheme.OBSIDIAN_FACE, Color.WHITE,
 		Color("dcfce7"), ChessConstants.B_KNIGHT, _on_play_knights_tour
-	))
+	)
+	_kt_sub_lbl = kt_card.get_meta("sub_label") as Label
+	grid.add_child(kt_card)
 	var mc_sub: String = ("Level %d" % SaveManager.morph_chain_highest_level) if SaveManager.morph_chain_highest_level > 1 else "Transform Capture"
-	grid.add_child(_build_game_tile_card(
+	var mc_card := _build_game_tile_card(
 		"Morph Chain", mc_sub, "PLAY", TabletopUITheme.OBSIDIAN_FACE, Color.WHITE,
 		Color("e4e8ff"), ChessConstants.W_QUEEN, _on_play_morph_chain
-	))
+	)
+	_mc_sub_lbl = mc_card.get_meta("sub_label") as Label
+	grid.add_child(mc_card)
 	var ks_sub: String = ("Best: %d" % SaveManager.kings_stand_best_score) if SaveManager.kings_stand_best_score > 0 else "Tactical Survival"
-	grid.add_child(_build_game_tile_card(
+	var ks_card := _build_game_tile_card(
 		"King's Stand", ks_sub, "PLAY", TabletopUITheme.OBSIDIAN_FACE, Color.WHITE,
 		Color("fde8e8"), ChessConstants.W_KING, _on_play_kings_stand
-	))
+	)
+	_ks_sub_lbl = ks_card.get_meta("sub_label") as Label
+	grid.add_child(ks_card)
 
 	return wrap
 
@@ -986,6 +1018,7 @@ func _build_game_tile_card(
 	s_lbl.add_theme_color_override("font_color", TabletopUITheme.TEXT_BRONZE)
 	_apply_font(s_lbl, _font_bold)
 	titles.add_child(s_lbl)
+	btn.set_meta("sub_label", s_lbl)
 
 	btn.resized.connect(func():
 		btn.pivot_offset = btn.size * 0.5
@@ -1212,3 +1245,44 @@ func _toggle_sound() -> void:
 		_sfx.play_ui_tap()
 	_sound_btn.icon_kind = CircleIconButton.IconKind.SOUND_ON if SaveManager.sound_enabled else CircleIconButton.IconKind.SOUND_OFF
 	_sound_btn.queue_redraw()
+
+
+func _open_cloud_save() -> void:
+	Haptics.tap()
+	if _sfx and SaveManager.sound_enabled:
+		_sfx.play_ui_tap()
+	if _cloud_popup:
+		_cloud_popup.show_modal()
+
+
+func _on_cloud_status_changed(_signed_in: bool, _player_name: String, _status_text: String) -> void:
+	_refresh_cloud_badge()
+
+
+func _refresh_cloud_badge() -> void:
+	if not _cloud_btn:
+		return
+	var summary: Dictionary = SaveManager.get_cloud_summary()
+	if bool(summary.get("signed_in", false)):
+		_cloud_btn.badge_color = Color("34d399")
+	elif bool(summary.get("android", false)):
+		_cloud_btn.badge_color = Color("f59e0b")
+	else:
+		_cloud_btn.badge_color = Color(0.0, 0.0, 0.0, 0.0)
+	_cloud_btn.queue_redraw()
+
+
+func _refresh_progression_labels() -> void:
+	var spec := PuzzleGenerator.get_level_spec(SaveManager.current_level)
+	if _hero_lv_lbl:
+		_hero_lv_lbl.text = "LEVEL %d  •  MATE IN %d" % [SaveManager.current_level, int(spec.mate_in)]
+	if _hero_play_lbl:
+		_hero_play_lbl.text = "PLAY LEVEL %d" % SaveManager.current_level
+	if _cm_sub_lbl:
+		_cm_sub_lbl.text = ("Best: %d" % SaveManager.chess_merge_best_score) if SaveManager.chess_merge_best_score > 0 else "2048 Piece Climb"
+	if _kt_sub_lbl:
+		_kt_sub_lbl.text = ("Level %d" % SaveManager.knights_tour_highest_level) if SaveManager.knights_tour_highest_level > 1 else "Path Brain Puzzle"
+	if _mc_sub_lbl:
+		_mc_sub_lbl.text = ("Level %d" % SaveManager.morph_chain_highest_level) if SaveManager.morph_chain_highest_level > 1 else "Transform Capture"
+	if _ks_sub_lbl:
+		_ks_sub_lbl.text = ("Best: %d" % SaveManager.kings_stand_best_score) if SaveManager.kings_stand_best_score > 0 else "Tactical Survival"

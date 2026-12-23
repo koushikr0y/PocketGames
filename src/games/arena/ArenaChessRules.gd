@@ -2,14 +2,16 @@
 class_name ArenaChessRules
 extends RefCounted
 
-## Standard 6x6 Quick Chess (Los Alamos symmetric back-rank R N Q K N R + 6 Pawns)
-## rule tracker supporting full legality, 3-fold repetition, 50-move, and insufficient material draws.
+## Standard 8x8 Chess (R N B Q K B N R + 8 Pawns)
+## rule tracker supporting castling, en passant, promotions, 3-fold repetition, 50-move, and insufficient material draws.
 
 const BACK_RANK: Array[int] = [
 	ChessConstants.TYPE_ROOK,
 	ChessConstants.TYPE_KNIGHT,
+	ChessConstants.TYPE_BISHOP,
 	ChessConstants.TYPE_QUEEN,
 	ChessConstants.TYPE_KING,
+	ChessConstants.TYPE_BISHOP,
 	ChessConstants.TYPE_KNIGHT,
 	ChessConstants.TYPE_ROOK,
 ]
@@ -37,13 +39,15 @@ func reset() -> void:
 
 
 static func create_starting_state() -> ChessState:
-	var st := ChessState.new(6, 6)
-	for col in range(6):
+	var st := ChessState.new(8, 8, -1, true)
+	st.castling_rights = 15
+	st.en_passant_sq = -1
+	for col in range(8):
 		var ptype: int = BACK_RANK[col]
 		st.set_piece_xy(col, 0, ChessConstants.make_piece(ChessConstants.BLACK, ptype))
 		st.set_piece_xy(col, 1, ChessConstants.B_PAWN)
-		st.set_piece_xy(col, 4, ChessConstants.W_PAWN)
-		st.set_piece_xy(col, 5, ChessConstants.make_piece(ChessConstants.WHITE, ptype))
+		st.set_piece_xy(col, 6, ChessConstants.W_PAWN)
+		st.set_piece_xy(col, 7, ChessConstants.make_piece(ChessConstants.WHITE, ptype))
 	st.turn = ChessConstants.WHITE
 	st.recompute_metadata()
 	return st
@@ -55,6 +59,8 @@ func apply_move(m: int) -> Dictionary:
 	var mover: int = state.board[from_sq]
 	var mover_color: int = ChessConstants.piece_color(mover)
 	var captured: int = state.board[to_sq]
+	if captured == ChessConstants.EMPTY and state.standard_rules and (mover & 7) == ChessConstants.TYPE_PAWN and to_sq == state.en_passant_sq and state.en_passant_sq >= 0:
+		captured = ChessConstants.make_piece(1 - mover_color, ChessConstants.TYPE_PAWN)
 
 	if (mover & 7) == ChessConstants.TYPE_PAWN or captured != ChessConstants.EMPTY:
 		halfmove_clock = 0
@@ -132,7 +138,10 @@ func evaluate_status() -> Dictionary:
 
 
 static func is_insufficient_material(st: ChessState) -> bool:
-	var minor_count: int = 0
+	var w_minors: Array[int] = []
+	var b_minors: Array[int] = []
+	var w_bishop_colors: Array[int] = []
+	var b_bishop_colors: Array[int] = []
 	for sq in range(st.width * st.height):
 		var p: int = st.board[sq]
 		if p == ChessConstants.EMPTY:
@@ -142,7 +151,19 @@ static func is_insufficient_material(st: ChessState) -> bool:
 			continue
 		if ptype == ChessConstants.TYPE_PAWN or ptype == ChessConstants.TYPE_ROOK or ptype == ChessConstants.TYPE_QUEEN:
 			return false
-		minor_count += 1
-		if minor_count > 1:
-			return false
-	return true
+		var col := ChessConstants.piece_color(p)
+		if col == ChessConstants.WHITE:
+			w_minors.append(ptype)
+			if ptype == ChessConstants.TYPE_BISHOP:
+				w_bishop_colors.append(((sq / st.width) + (sq % st.width)) % 2)
+		else:
+			b_minors.append(ptype)
+			if ptype == ChessConstants.TYPE_BISHOP:
+				b_bishop_colors.append(((sq / st.width) + (sq % st.width)) % 2)
+	var total_minors: int = w_minors.size() + b_minors.size()
+	if total_minors <= 1:
+		return true
+	# K+B vs K+B on same color squares cannot force mate
+	if w_minors.size() == 1 and b_minors.size() == 1 and w_bishop_colors.size() == 1 and b_bishop_colors.size() == 1:
+		return w_bishop_colors[0] == b_bishop_colors[0]
+	return false

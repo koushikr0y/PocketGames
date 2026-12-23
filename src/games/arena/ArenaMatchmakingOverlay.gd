@@ -190,7 +190,7 @@ void fragment() {
 	hdr_box.add_child(_title_lbl)
 
 	_sub_lbl = Label.new()
-	_sub_lbl.text = "1v1 Quick Chess • 3 Min Blitz"
+	_sub_lbl.text = "1v1 Live Chess • 10 Min Rapid"
 	_sub_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_sub_lbl.add_theme_font_size_override("font_size", 25)
 	_sub_lbl.add_theme_color_override("font_color", TabletopUITheme.TEXT_LIGHT_SUB)
@@ -525,7 +525,7 @@ func start_search() -> void:
 	_online_lbl.text = "%d Players Online" % _rng.randi_range(142, 194)
 	_title_lbl.text = "FINDING OPPONENT"
 	_title_lbl.add_theme_color_override("font_color", Color.WHITE)
-	_sub_lbl.text = "1v1 Quick Chess • 3 Min Blitz"
+	_sub_lbl.text = "1v1 Live Chess • 10 Min Rapid"
 	_you_status_lbl.text = "Searching arena..."
 	_you_status_lbl.add_theme_color_override("font_color", TabletopUITheme.GOLD_ACCENT)
 	if _opp_sec_lbl != null:
@@ -552,7 +552,7 @@ func start_search() -> void:
 	var player_color := ChessConstants.WHITE if _rng.randf() < 0.5 else ChessConstants.BLACK
 	_pending_cfg = {
 		"player_color": player_color,
-		"time_minutes": 3,
+		"time_minutes": 10,
 		"opponent": opp,
 	}
 

@@ -12,7 +12,7 @@ config_version=5
 
 config/name="Pocket King"
 run/main_scene="res://scenes/Splash.tscn"
-config/features=PackedStringArray("4.8", "GL Compatibility")
+config/features=PackedStringArray("4.7", "GL Compatibility")
 boot_splash/bg_color=Color(0, 0, 0, 1)
 boot_splash/show_image=false
 boot_splash/stretch_mode=0
@@ -20,6 +20,7 @@ config/icon="res://assets/android_icon_192.png"
 
 [autoload]
 
+GodotPlayGameServices="*uid://cst10c4y7tmti"
 SaveManager="*res://src/autoload/SaveManager.gd"
 LevelManager="*res://src/autoload/LevelManager.gd"
 SceneTransition="*res://src/autoload/SceneTransition.gd"
@@ -34,6 +35,10 @@ window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 window/handheld/orientation=1
 window/size/mode.android=3
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/GodotPlayGameServices/plugin.cfg")
 
 [input_devices]
 

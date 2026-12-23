@@ -3,10 +3,11 @@ extends Button
 
 ## Crisp vector-drawn circular/icon button matching Pocket Chess UI icons.
 
-enum IconKind { GRID, HINT, UNDO, RESTART, SOUND_ON, SOUND_OFF, HELP }
+enum IconKind { GRID, HINT, UNDO, RESTART, SOUND_ON, SOUND_OFF, HELP, CLOUD }
 
 @export var icon_kind: IconKind = IconKind.HINT
 @export var circle_mode: bool = true
+var badge_color: Color = Color(0.0, 0.0, 0.0, 0.0)
 
 var _bg_normal: Color = Color.WHITE
 var _bg_disabled: Color = Color(1.0, 1.0, 1.0, 0.42)
@@ -119,6 +120,13 @@ func _draw() -> void:
 			_draw_sound(draw_c, r * 0.54, fg, false, stroke_scale)
 		IconKind.HELP:
 			_draw_help(draw_c, r * 0.54, fg, stroke_scale)
+		IconKind.CLOUD:
+			_draw_cloud(draw_c, r * 0.56, fg, stroke_scale)
+
+	if badge_color.a > 0.01:
+		var badge_pos := center + Vector2(r * 0.68, r * 0.68) + (Vector2(0, _press_depth * 3.0) if circle_mode else Vector2.ZERO)
+		draw_circle(badge_pos, maxf(9.0, r * 0.25), Color.WHITE)
+		draw_circle(badge_pos, maxf(6.2, r * 0.175), badge_color)
 
 
 func _draw_grid(c: Vector2, half: float, col: Color) -> void:
@@ -189,3 +197,19 @@ func _draw_help(c: Vector2, s: float, col: Color, sw: float = 1.0) -> void:
 	draw_line(arc_end, stem_top, col, 6.4 * sw, true)
 	draw_line(stem_top, c + Vector2(0.0, s * 0.34), col, 6.4 * sw, true)
 	draw_circle(c + Vector2(0.0, s * 0.64), 4.6 * sw, col)
+
+
+func _draw_cloud(c: Vector2, s: float, col: Color, sw: float = 1.0) -> void:
+	# Rounded vector cloud silhouette with crisp up-sync arrow inside
+	var base_y: float = c.y + s * 0.30
+	draw_circle(c + Vector2(-s * 0.38, s * 0.02), s * 0.34, col)
+	draw_circle(c + Vector2(-s * 0.04, -s * 0.20), s * 0.44, col)
+	draw_circle(c + Vector2(s * 0.40, s * 0.06), s * 0.30, col)
+	draw_rect(Rect2(Vector2(c.x - s * 0.38, base_y - s * 0.32), Vector2(s * 0.78, s * 0.36)), col)
+	# Inner white upward sync arrow
+	var arrow_col := Color.WHITE if _fg_normal.is_equal_approx(col) else Color(0.14, 0.16, 0.19)
+	var a_bot := c + Vector2(0.0, s * 0.18)
+	var a_top := c + Vector2(0.0, -s * 0.18)
+	draw_line(a_bot, a_top, arrow_col, 4.8 * sw, true)
+	draw_line(a_top, a_top + Vector2(-s * 0.19, s * 0.17), arrow_col, 4.8 * sw, true)
+	draw_line(a_top, a_top + Vector2(s * 0.19, s * 0.17), arrow_col, 4.8 * sw, true)
