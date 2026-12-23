@@ -68,6 +68,7 @@ var _time_minutes: int = 10
 var _you_clock_sec: float = 600.0
 var _opp_clock_sec: float = 600.0
 var _match_active: bool = true
+var _match_session_id: int = 0
 var _resign_armed: bool = false
 var _draw_cooldown: float = 0.0
 
@@ -289,6 +290,10 @@ func _build_ui() -> void:
 
 	_mm_overlay = ArenaMatchmakingOverlay.new()
 	_mm_overlay.match_ready.connect(_on_new_match_ready)
+	_mm_overlay.cancelled.connect(func():
+		if not _match_active and _result_modal != null:
+			_result_modal.visible = true
+	)
 	add_child(_mm_overlay)
 
 
@@ -614,6 +619,7 @@ func _start_match() -> void:
 		_opp_task_id = -1
 
 	_rules = ArenaChessRules.new()
+	_match_session_id += 1
 	_you_clock_sec = float(_time_minutes * 60)
 	_opp_clock_sec = float(_time_minutes * 60)
 	_match_active = true
@@ -621,6 +627,8 @@ func _start_match() -> void:
 	_draw_cooldown = 0.0
 	_resign_btn.text = "Resign"
 	_result_modal.visible = false
+	if _mm_overlay != null:
+		_mm_overlay.visible = false
 	_react_picker.visible = false
 	_rematch_btn.disabled = false
 	_res_status_lbl.visible = false
@@ -896,28 +904,37 @@ func _on_rematch_pressed() -> void:
 	_rematch_btn.disabled = true
 	_res_status_lbl.text = "Waiting for opponent..."
 	_res_status_lbl.visible = true
+	var sess: int = _match_session_id
 	get_tree().create_timer(1.05).timeout.connect(func():
+		if sess != _match_session_id or _match_active:
+			return
 		if _rng.randf() < 0.68:
 			_player_color = 1 - _player_color
 			_opp_color = 1 - _player_color
 			_start_match()
 		else:
 			_res_status_lbl.text = "Opponent left — finding new match..."
-			get_tree().create_timer(0.85).timeout.connect(_on_new_opponent_pressed)
+			get_tree().create_timer(0.85).timeout.connect(func():
+				if sess == _match_session_id and not _match_active:
+					_on_new_opponent_pressed()
+			)
 	)
 
 
 func _on_new_opponent_pressed() -> void:
 	_sfx.play_ui_tap()
+	_match_session_id += 1
 	_result_modal.visible = false
 	if _mm_overlay != null:
 		_mm_overlay.start_search()
 
 
 func _on_new_match_ready(cfg: Dictionary) -> void:
+	if _mm_overlay != null:
+		_mm_overlay.visible = false
 	_player_color = int(cfg.get("player_color", ChessConstants.WHITE))
 	_opp_color = 1 - _player_color
-	_time_minutes = int(cfg.get("time_minutes", 3))
+	_time_minutes = int(cfg.get("time_minutes", 10))
 	var raw_opp: Variant = cfg.get("opponent", {})
 	if raw_opp is Dictionary and not raw_opp.is_empty():
 		_opponent = raw_opp.duplicate()

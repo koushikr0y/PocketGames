@@ -57,6 +57,7 @@ var _cancel_btn: Button
 
 var _active: bool = false
 var _locked: bool = false
+var _search_gen: int = 0
 var _spin_t: float = 0.0
 var _spin_dur: float = 2.25
 var _idle_pulse_t: float = 0.0
@@ -514,6 +515,7 @@ func _sync_layout_bounds() -> void:
 func start_search() -> void:
 	_sfx.set_sound_enabled(SaveManager.sound_enabled)
 	_sync_layout_bounds()
+	_search_gen += 1
 	_active = true
 	_locked = false
 	_spin_t = 0.0
@@ -796,10 +798,12 @@ func _lock_on_opponent() -> void:
 	ftw.tween_property(_vs_ring, "modulate:a", 0.0, 0.42)
 	ftw.chain().tween_property(_vs_wrap, "scale", Vector2.ONE, 0.18)
 
+	var gen: int = _search_gen
 	var launch_tmr := get_tree().create_timer(1.25)
 	launch_tmr.timeout.connect(func():
-		if _active:
+		if _active and gen == _search_gen:
 			_active = false
+			visible = false
 			SaveManager.set_arena_pending_match(_pending_cfg)
 			match_ready.emit(_pending_cfg)
 	)
@@ -824,6 +828,7 @@ func cancel() -> void:
 	if not _active or _locked:
 		return
 	_sfx.play_ui_tap()
+	_search_gen += 1
 	_active = false
 	visible = false
 	cancelled.emit()
