@@ -18,3 +18,9 @@ Thumbs.db
 *~
 __pycache__/
 *.pyc
+
+# Android signing secrets (NEVER commit private keys or credentials)
+*.jks
+*.keystore
+*.p12
+*_creds.txt
